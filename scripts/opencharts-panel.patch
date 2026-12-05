@@ -1,0 +1,78 @@
+diff --git a/src/pages/trading/ChartPanel.tsx b/src/pages/trading/ChartPanel.tsx
+index 7248524..dc811d7 100644
+--- a/src/pages/trading/ChartPanel.tsx
++++ b/src/pages/trading/ChartPanel.tsx
+@@ -205,6 +205,7 @@ function makeHistoryLoader(
+ // ── Props ────────────────────────────────────────────────────
+ 
+ export interface ChartPanelProps {
++  deskMarkers?: SeriesMarker<Time>[];
+   candles: Candle[];
+   selectedSymbol: string;
+   timeframe: Timeframe;
+@@ -1113,6 +1114,7 @@ export function ChartPanel({
+   onClearDrawings,
+   onClearIndicators,
+   isReplaying = false,
++  deskMarkers,
+ }: ChartPanelProps) {
+   const queryClient = useQueryClient();
+   const lastGapRefetchAtRef = useRef<number>(0);
+@@ -1424,6 +1426,10 @@ export function ChartPanel({
+   useEffect(() => {
+     const series = candleSeriesRef.current;
+     if (!series) return;
++    if (deskMarkers) {
++      series.setMarkers(deskMarkers);
++      return;
++    }
+     if (!replayTradeEvents || replayTradeEvents.length === 0) {
+       series.setMarkers([]);
+       return;
+@@ -1439,7 +1445,7 @@ export function ChartPanel({
+     return () => {
+       series.setMarkers([]);
+     };
+-  }, [replayTradeEvents, timeframe]);
++  }, [replayTradeEvents, timeframe, deskMarkers, chartEpoch]);
+ 
+   // ── Candle close countdown timer ───────────────────────────
+   // Daily and weekly bars get no countdown; that is decided when rendering the
+@@ -1514,7 +1520,7 @@ export function ChartPanel({
+         borderVisible: true,
+       },
+       watermark: {
+-        visible: true,
++        visible: !deskMarkers,
+         text: selectedSymbol,
+         fontSize: 56,
+         color: colors.watermark,
+@@ -1555,8 +1561,8 @@ export function ChartPanel({
+       // the Ask label and rounds to the same 5-decimal string. The explicit
+       // Bid/Ask price lines below are the authoritative right-edge prices for
+       // trading; the mid label is redundant and creates the "misaligned" look.
+-      lastValueVisible: false,
+-      priceLineVisible: false,
++      lastValueVisible: Boolean(deskMarkers),
++      priceLineVisible: Boolean(deskMarkers),
+       priceLineWidth: 1,
+       priceLineColor: "",
+       priceLineStyle: LineStyle.Dotted,
+@@ -1658,7 +1664,7 @@ export function ChartPanel({
+         );
+       },
+     );
+-    chart.timeScale().subscribeVisibleLogicalRangeChange(handleRangeChange);
++    if (!deskMarkers) chart.timeScale().subscribeVisibleLogicalRangeChange(handleRangeChange);
+ 
+     // Signal listener-binding hooks that a live chart instance now exists.
+     setChartEpoch((e) => e + 1);
+@@ -2064,7 +2070,7 @@ export function ChartPanel({
+ 
+       {/* News overlay (popup, config dialog, button) */}
+       {/* No economic-calendar data source exists for Hyperliquid markets. */}
+-      {!isHyperliquidMode() && (
++      {!deskMarkers && !isHyperliquidMode() && (
+         <NewsOverlay
+           newsConfig={newsConfig}
+           setNewsConfig={setNewsConfig}

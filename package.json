@@ -1,0 +1,15 @@
+{
+  "name": "overnight-desk-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@openuidev/browser-bundle": "0.2.4"
+  }
+}

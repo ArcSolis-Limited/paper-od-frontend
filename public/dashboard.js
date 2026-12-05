@@ -1,0 +1,747 @@
+"use strict";
+const { createElement: h, useEffect, useRef, useState } = React;
+const { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Input,
+  Table, TableHeader, TableBody, TableRow, TableHead, TableCell, Field, Label, Item, Pagination, NavigationMenu, Menubar, Drawer,
+  Popover, MessageScroller, Toast, Spinner, Marker, Direction, ThemeSwitcher, Status } = deskUI;
+const API_ORIGIN = "https://paper-overnight-desk.arc-solis.com";
+let sessionAuthorization;
+function apiFetch(path, options = {}) {
+  const headers = new Headers(options.headers);
+  headers.set("Authorization", sessionAuthorization);
+  return fetch(API_ORIGIN + path, { ...options, headers, credentials: "omit", redirect: "error" });
+}
+
+const money = (x) => x == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(x));
+const time = (seconds) => new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(seconds * 1000);
+const change = (x) => x == null ? "—" : (x > 0 ? "+" : "") + Number(x).toFixed(2) + "%";
+const age = (x) => x == null || x < 0 ? "—" : x < 60 ? x + "s" : x < 3600 ? Math.floor(x / 60) + "m" : Math.floor(x / 3600) + "h " + Math.floor(x / 60) % 60 + "m";
+const shorten = (mint) => mint.slice(0, 5) + "…" + mint.slice(-5);
+const icons = {
+  logo: "M2 13h4l3-7 4 12 3-7h6",
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  radar: "M12 12l7-7 M12 3a9 9 0 1 0 9 9 M12 7a5 5 0 1 0 5 5 M12 12h.01",
+  activity: "M3 12h4l3-8 4 16 3-8h4",
+  search: "M16 16l4 4 M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
+  arrow: "M7 17L17 7 M7 7h10v10",
+  shield: "M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10z M9 12l2 2 4-4",
+  wallet: "M20 8H4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14H4V8 M16 14h4",
+  wave: "M4 17a4 4 0 0 1 4 4 M4 11a10 10 0 0 1 10 10 M4 5a16 16 0 0 1 16 16",
+};
+const Icon = ({ name, size = 18 }) => h("svg", { width: size, height: size, viewBox: "0 0 24 24",
+  fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round", strokeLinecap: "round",
+  "aria-hidden": true }, h("path", { d: icons[name] }));
+const tone = (status) => ({
+  cleared: "positive", buy: "positive", sell: "info", filtered: "danger", audit_failed: "danger",
+  skip: "danger", watch: "violet", needs_audit: "warning", audit_stale: "warning", waiting_pool: "info",
+}[status] || "secondary");
+
+function CoinLink({ mint, label, className = "", children }) {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+    return h("div", { className }, children);
+  }
+  return h("a", {
+    className: ["coin-link", className].filter(Boolean).join(" "),
+    href: "https://pump.fun/coin/" + mint,
+    target: "_blank",
+    rel: "noopener noreferrer",
+    "aria-label": "Open " + label + " on Pump.fun (new tab)",
+  }, children, h(Icon, { name: "arrow", size: 13 }));
+}
+
+function Metric({ label, value, detail, icon, variant }) {
+  return h(Card, { className: "metric " + (variant || "") },
+    h("div", { className: "metric-top" }, h("span", null, label), h(Icon, { name: icon })),
+    h("strong", { className: "metric-value" }, value), h("p", null, detail));
+}
+
+function EquityChart({ points, starting }) {
+  const [selected, setSelected] = useState(null);
+  const current = selected == null ? points[points.length - 1] : points[Math.min(points.length - 1, selected)];
+  const w = 650, ht = 204, left = 52, right = 628, top = 15, bottom = 168;
+  const values = points.map((p) => Number(p.equity_usd));
+  const initial = Number(starting);
+  const low = Math.floor(Math.min(...values, initial) - 1);
+  const high = Math.ceil(Math.max(...values, initial) + 1);
+  const start = points[0]?.minute ?? 0;
+  const end = points[points.length - 1]?.minute ?? 0;
+  const x = (minute) => left + (minute - start) / (end - start || 1) * (right - left);
+  const y = (v) => bottom - (v - low) / (high - low) * (bottom - top);
+  const coords = points.map((p) => [x(p.minute), y(Number(p.equity_usd))]);
+  const path = coords.map(([cx, cy], index) => (index ? "L" : "M") + cx + " " + cy).join(" ");
+  const axis = Array.from({ length: 4 }, (_, i) => low + i * (high - low) / 3);
+  const times = [...new Set(Array.from({ length: 5 }, (_, i) => Math.round(start + i * (end - start) / 4)))];
+  return h(Card, { className: "equity-card" },
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Paper equity"), h(CardDescription, null, "Portfolio value across tonight’s session")),
+      h("div", { className: "chart-value" }, h("strong", null, money(current?.equity_usd ?? starting)),
+        h("span", null, current ? "Minute " + current.minute : "Starting cash"))),
+    h(CardContent, null, points.length ? h("svg", { className: "equity", viewBox: "0 0 " + w + " " + ht,
+      role: "img", "aria-label": "Paper equity over session minutes", onPointerLeave: () => setSelected(null),
+      onPointerMove: (event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const cursor = (event.clientX - bounds.left) * w / bounds.width;
+        setSelected(coords.reduce((best, point, i) =>
+          Math.abs(point[0] - cursor) < Math.abs(coords[best][0] - cursor) ? i : best, 0));
+      } },
+      h("defs", null, h("linearGradient", { id: "equity-fill", x2: "0", y2: "100%" },
+        h("stop", { offset: "0%", stopColor: "#6be5ef", stopOpacity: ".28" }),
+        h("stop", { offset: "100%", stopColor: "#8460ff", stopOpacity: ".02" }))),
+      axis.map((v) => h("g", { key: v },
+        h("line", { x1: left, x2: right, y1: y(v), y2: y(v), className: "gridline" }),
+        h("text", { x: left - 9, y: y(v) + 4, textAnchor: "end" }, "$" + v.toFixed(high - low < 5 ? 1 : 0)))),
+      times.map((t) => h("text", { key: t, x: x(t), y: 190, textAnchor: "middle" }, t + "m")),
+      h("line", { x1: left, x2: right, y1: y(initial), y2: y(initial), className: "baseline" }),
+      h("path", { d: path + " L" + coords[coords.length - 1][0] + " " + bottom + " L" + left + " " + bottom + " Z", fill: "url(#equity-fill)" }),
+      h("path", { d: path, className: "equity-line" }),
+      current && h("circle", { cx: x(current.minute), cy: y(Number(current.equity_usd)), r: 4, className: "equity-dot" }))
+      : h("div", { className: "chart-empty" }, h(Icon, { name: "activity", size: 26 }), "The equity chart starts with the next paper session.")));
+}
+
+function Market({ data }) {
+  const market = data.market || {};
+  return h(Card, { className: "market-card" },
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Market conditions"), h(CardDescription, null, "BTC and SOL risk signals")),
+      h(Badge, { variant: data.market_mode === "GREEN" ? "positive" : data.market_mode === "RED" ? "danger" : "secondary" }, data.market_mode || "Waiting")),
+    h(CardContent, null,
+      h("div", { className: "market-labels" }, h("span", null, "Asset"), h("span", null, "1h"), h("span", null, "4h")),
+      ["btc", "sol"].map((asset) => h("div", { className: "market-line", key: asset },
+        h("strong", null, h("i", { className: asset }), asset.toUpperCase()),
+        [1, 4].map((period) => h("span", { key: period, className: market[asset + period] < 0 ? "negative" : "up" }, change(market[asset + period]))))),
+      h("div", { className: "readiness-note" }, h(Icon, { name: "shield", size: 16 }), h("div", null,
+        h("strong", null, data.readiness || "Waiting for the desk"), h("small", null, "Market update ", age(data.market_age), " ago")))));
+}
+
+function CoinFeed({ rows, lastRefresh, choose }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const drawer = useRef(null);
+  const filterNames = [["all", "All coins"], ["migrations", "Migrations"],
+    ["audit", "Needs audit"], ["filtered", "Filtered"]];
+  const group = rows.filter((r) => filter === "all" ||
+    (filter === "migrations" && r.seen_at != null) ||
+    (filter === "audit" && r.status === "needs_audit") ||
+    (filter === "filtered" && ["filtered", "audit_failed", "skip"].includes(r.status)));
+  const queryText = query.trim().toLowerCase();
+  const visible = group.filter((r) =>
+    [r.mint, r.name, r.symbol].some((p) => String(p || "").toLowerCase().includes(queryText)));
+  const pageCount = Math.max(1, Math.ceil(visible.length / 10));
+  const current = Math.min(page, pageCount - 1);
+  const inspect = (row) => { setSelected(row); drawer.current.showModal(); };
+  const empty = filter === "migrations" && !group.length ? "No migrations detected in the last hour." :
+    rows.length ? "No coins match these filters." : "Waiting for migration events.";
+  return h(Card, { className: "feed-card", id: "coin-feed" },
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Live coin feed"),
+      h(CardDescription, null, filter === "migrations" ?
+        "Pump.fun migrations detected in the last hour." :
+        "Recent Pump.fun migrations screened for PumpSwap liquidity and activity.")),
+      h(Badge, { variant: "secondary" }, visible.length + (visible.length === 1 ? " coin" : " coins"))),
+    h(CardContent, null,
+      h("div", { className: "feed-controls" },
+        h("div", { className: "filters", role: "group", "aria-label": "Filter the coin feed" }, filterNames.map(([id, name]) =>
+          h(Button, { key: id, type: "button", className: filter === id ? "selected" : "",
+            "aria-pressed": filter === id, onClick: () => { setFilter(id); setPage(0); } }, name))),
+        h(Field, null, h(Label, { className: "search" }, h(Icon, { name: "search", size: 16 }),
+          h(Input, { type: "search", "aria-label": "Search coins", placeholder: "Search coins…", value: query,
+            onChange: (e) => { setQuery(e.target.value); setPage(0); } })))),
+      h(Table, null, h(TableHeader, null, h(TableRow, null,
+        ["Coin", "Score", "Liquidity", "Status", "Detected"].map((col) => h(TableHead, { scope: "col", key: col }, col)))),
+      h(TableBody, null, visible.length ? visible.slice(current * 10, (current + 1) * 10).map((r, index) =>
+        h(TableRow, { key: r.mint },
+          h(TableCell, null, h(CoinLink, { mint: r.mint, label: r.symbol || r.name || r.mint, className: "coin" },
+            h("span", { className: "coin-avatar avatar-" + index % 3, "aria-hidden": true }, (r.symbol || r.mint).slice(0, 2).toUpperCase()),
+            h("div", null, h("strong", { className: "coin-name" }, r.symbol || shorten(r.mint)),
+              h("small", { title: r.mint }, r.name || shorten(r.mint))))),
+          h(TableCell, null, h("strong", null, r.score ?? "—"),
+            h("small", null, r.score_type || "Pending"),
+            r.organic?.share != null && h("small", { title: "Jupiter organic buy volume share (1h)" },
+              "Organic " + (100 * r.organic.share).toFixed(1) + "%")),
+          h(TableCell, null, money(r.liquidity_usd),
+            r.pool && h("a", { href: "#trading-chart", className: "chart-shortcut", onClick: () => choose(r.mint) },
+              "Chart", h(Icon, { name: "activity", size: 12 }))),
+          h(TableCell, null, h(Badge, { variant: tone(r.status) }, r.status_label),
+            h("small", { title: r.detail }, r.detail),
+            h(Button, { type: "button", onClick: () => inspect(r) }, "Inspect"), r.provider_error && h("small", { className: "negative" }, "Provider refresh failed")),
+          h(TableCell, null, r.seen_at ? time(r.seen_at) : "—",
+            r.checked_at && h("small", null, "Checked " + time(r.checked_at))))) :
+        h(TableRow, null, h(TableCell, { colSpan: 5, className: "empty" }, empty)))),
+      pageCount > 1 && h(Pagination, { "aria-label": "Coin feed pages" },
+        h(Button, { type: "button", disabled: current === 0, onClick: () => setPage(current - 1) }, "Previous"),
+        h("span", null, `${current + 1} / ${pageCount}`),
+        h(Button, { type: "button", disabled: current + 1 === pageCount, onClick: () => setPage(current + 1) }, "Next")),
+      h(Drawer, { ref: drawer, "aria-labelledby": "candidate-title" },
+        h("h2", { id: "candidate-title" }, selected?.symbol || selected?.name || "Candidate details"),
+        selected && h(Item, null, h(Status, { status: selected.status === "cleared" ? "online" : "maintenance" }, selected.status_label),
+          h("p", null, selected.detail), h("p", null, "Liquidity " + money(selected.liquidity_usd)),
+          h("p", null, "Score " + (selected.score ?? "—")), h("code", null, selected.mint),
+          selected.audit_layers && h("ul", null, Object.entries(selected.audit_layers).map(([name, layer]) =>
+            h("li", { key: name }, name + " · " + (layer.pass === true ? "Passed" : layer.pass === false ? "Failed" : "Evidence pending")))),
+          selected.onchain?.lp_burn && h("p", null, "LP burned: " + selected.onchain.lp_burn.burned_pct.toFixed(2) + "%"),
+          selected.onchain?.pool_creator_holdings && h("p", null,
+            "Pool creator holdings: " + selected.onchain.pool_creator_holdings.share_pct.toFixed(2) + "%"),
+          selected.onchain?.creator_history && h("p", null, "Creator history: " +
+            selected.onchain.creator_history.examined + " transactions · " +
+            selected.onchain.creator_history.token_outflows.length + " token outflows · " +
+            Object.keys(selected.onchain.creator_history.directly_funded_holders).length + " directly funded holders" +
+            (selected.onchain.creator_history.has_more ? " · more history available" : "")),
+          selected.onchain?.creator_history?.token_outflows.length > 0 && h("ul", null,
+            selected.onchain.creator_history.token_outflows.slice(0, 5).map(({ signature, amount_raw }) =>
+              h("li", { key: signature }, h("a", { href: "https://solscan.io/tx/" + encodeURIComponent(signature),
+                target: "_blank", rel: "noopener noreferrer" }, "Token outflow · " + amount_raw + " raw units")))),
+          selected.onchain?.unavailable?.length > 0 && h("p", null,
+            "Unavailable: " + selected.onchain.unavailable.join(", "))),
+        h("form", { method: "dialog" }, h(Button, null, "Close"))),
+      h("p", { className: "feed-foot" }, "Preliminary scores exclude audit penalties and cannot clear a paper entry.",
+        lastRefresh && h("span", null, "Updated " + time(lastRefresh) + " WAT"))));
+}
+
+function Decisions({ events }) {
+  return h(Card, { id: "decisions", className: "decisions" }, h(CardHeader, null,
+    h("div", null, h(CardTitle, null, "Paper decisions"), h(CardDescription, null, "Actions recorded by the session engine"))),
+    h(CardContent, null, events.length ? events.map((event, i) => h("div", { className: "decision", key: i },
+      h(Direction, { action: event.action }),
+      h("div", null, h(CoinLink, { mint: event.mint, label: event.mint }, h("strong", null, shorten(event.mint))),
+        h("small", null, event.reason)),
+      h("small", null, "Minute ", event.minute))) : h("p", { className: "empty" }, "No paper decisions recorded yet.")));
+}
+
+const botStates = {
+  Running: ["running", "positive"],
+  Scheduled: ["scheduled", "info"],
+  Standby: ["standby", "secondary"],
+  Waiting: ["standby", "secondary"],
+  Delayed: ["delayed", "warning"],
+  Error: ["error", "danger"],
+  Unknown: ["unknown", "secondary"],
+  "Not configured": ["unconfigured", "secondary"],
+};
+
+function BotCharacter({ character }) {
+  return h("div", { className: "bot-character", "data-character": character },
+    h("div", { className: "bot-puppet" },
+      h("div", { className: "bot-feet" }),
+      h("div", { className: "bot-body" }),
+      h("div", { className: "bot-face" },
+        h("div", { className: "bot-eyes" }, h("span", null), h("span", null)),
+        h("span", { className: "bot-mouth" })),
+      h("div", { className: "bot-accessory" })));
+}
+
+function BotAvatar({ role, motion }) {
+  return h("div", { className: "bot-avatar", "data-bot": role, "data-motion": motion, "aria-hidden": true },
+    role === "debate"
+      ? [h(BotCharacter, { key: "bull", character: "bull" }), h(BotCharacter, { key: "bear", character: "bear" })]
+      : h(BotCharacter, { character: role }));
+}
+
+function WorkerActivity({ data, chart, disconnected }) {
+  const workers = disconnected ? {} : data.workers || {};
+  const known = Boolean(workers.observed_at);
+  const pending = data.rows.filter((row) => row.status === "needs_audit").length;
+  const roles = [
+    ["scanner", "Scanner", workers.scanner || "Unknown", known
+      ? (data.connected ? "Migration feed connected" : "Waiting for migration feed") +
+        " · " + pending + " awaiting audit" +
+        (data.scan_observed_at ? " · last scan " + age(data.now - data.scan_observed_at) + " ago" : "")
+        : "Waiting for supervisor heartbeat"],
+    ["chart", "Chart Reader", chart?.stale ? "Delayed" : chart?.candles?.length ? "Running" : "Standby",
+      chart?.stale ? (chart.candles?.length ? "Showing the last available candles" : "Waiting for the candle provider")
+        : chart?.candles?.length ? "Reading " + chart.source + " candles" : "Select a coin to load candles"],
+    ["forecast", "Forecaster", "Not configured", "Forecast model and worker are pending"],
+    ["risk", "Risk Manager", workers.desk || "Unknown",
+      known ? data.readiness + " · " + (data.balance.open_positions || 0) + " open" : "Waiting for supervisor heartbeat"],
+    ["debate", "Bull vs Bear", "Not configured", "Debate workflow and model are pending"],
+  ];
+  return h(Card, { id: "workers", className: "worker-panel" },
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Bot activity"),
+      h(CardDescription, null, known ? "Supervisor seen " + time(workers.observed_at) + " WAT" : "Supervisor heartbeat unavailable"))),
+    h(CardContent, { className: "worker-grid" }, roles.map(([role, name, status, detail]) => {
+      const [motion, tone] = botStates[status] || botStates.Unknown;
+      return h("article", { key: role, className: "worker" },
+        h(BotAvatar, { role, motion }),
+        h("div", { className: "worker-details" },
+          h("div", { className: "worker-heading" }, h("strong", null, name),
+            h(Status, { status: tone === "positive" ? "online" : tone === "danger" ? "offline" : "maintenance" }, status)),
+          h("p", null, detail)));
+    })));
+}
+
+const price = (value) => value == null ? "—" : "$" + (value < 0.01
+  ? Number(value).toLocaleString("en-US", { maximumSignificantDigits: 6 })
+  : Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 }));
+const compactUsd = (value) => value == null ? "—" : new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2,
+}).format(value);
+function useRefreshPanel(endpoint, query, fallback) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    let timer;
+    async function refresh() {
+      try {
+        const response = await apiFetch(endpoint + "?" + query, { signal: controller.signal });
+        if (!response.ok) throw new Error("Market data unavailable");
+        const next = await response.json();
+        if (!controller.signal.aborted) setResult({ query, data: next });
+      } catch {
+        if (!controller.signal.aborted) setResult((previous) => ({ query,
+          data: { ...(previous?.query === query ? previous.data : {}), ...fallback } }));
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(refresh, 30000);
+      }
+    }
+    refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [endpoint, query, fallback]);
+  return query && result?.query === query ? result.data : null;
+}
+const chartFallback = { stale: true };
+const marketFallback = { quote_stale: true, trades_stale: true };
+
+function chartMarkers(candles, interval, events, trades, mode) {
+  const markers = [];
+  const times = new Set(candles.map(([stamp]) => stamp));
+  const bucket = (stamp) => Math.floor(stamp / (interval * 60)) * interval * 60;
+  if (mode === "both" || mode === "pool") {
+    const counts = new Map();
+    for (const trade of trades) {
+      const time = bucket(trade.time);
+      if (!times.has(time)) continue;
+      const key = time + ":" + trade.side;
+      const group = counts.get(key) || { time, side: trade.side, count: 0 };
+      group.count++;
+      counts.set(key, group);
+    }
+    for (const { time, side, count } of counts.values()) {
+      const buy = side === "buy";
+      markers.push({ time, position: buy ? "belowBar" : "aboveBar", shape: "circle",
+        color: buy ? "#0e969c" : "#da7b36", text: count > 1 ? String(count) : "", size: 0.65 });
+    }
+  }
+  if (mode === "both" || mode === "paper") {
+    for (const event of events) {
+      const time = bucket(event.at);
+      if (!times.has(time)) continue;
+      const buy = event.action === "BUY";
+      markers.push({ time, position: buy ? "belowBar" : "aboveBar",
+        shape: buy ? "arrowUp" : "arrowDown", color: buy ? "#1a9f76" : "#da5980",
+        text: "Paper " + event.action.toLowerCase() });
+    }
+  }
+  return markers.sort((a, b) => a.time - b.time);
+}
+
+function OpenChartsPlot({ candles, interval, events, trades, theme, symbol }) {
+  const host = useRef(null);
+  const instance = useRef(null);
+  const [markerMode, setMarkerMode] = useState("both");
+  const library = window.OvernightOpenCharts;
+
+  useEffect(() => {
+    if (!library) return;
+    const panel = library.mount(host.current);
+    instance.current = panel;
+    return () => {
+      panel.dispose();
+      instance.current = null;
+    };
+  }, [library]);
+
+  useEffect(() => {
+    const close = candles.at(-1)[4];
+    const pipDigits = close > 0 ? Math.max(2, Math.min(19, 4 - Math.floor(Math.log10(close)))) : 8;
+    instance.current?.render({
+      candles: candles.map(([time, open, high, low, close, volume]) => ({ time, open, high, low, close, volume })),
+      timeframe: interval === 60 ? "1h" : interval + "m",
+      markers: chartMarkers(candles, interval, events, trades, markerMode),
+      theme, symbol, pipDigits,
+    });
+  }, [library, candles, interval, events, trades, markerMode, theme, symbol]);
+
+  if (!library) return h("p", { className: "empty", role: "status" }, "OpenCharts assets are unavailable.");
+  return h("div", { className: "desk-chart" },
+    h("div", { className: "chart-tools" },
+      h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
+        h("option", { value: "both" }, "All trade markers"), h("option", { value: "pool" }, "Pool trades"),
+        h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers"))),
+    h("div", { ref: host, "aria-label": "Interactive price and volume chart", role: "group" }),
+    h("div", { className: "chart-legend" },
+      markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
+      markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
+      h("span", null, "OpenCharts · UTC"),
+      h("a", { href: "https://www.tradingview.com/", target: "_blank", rel: "noopener noreferrer" }, "TradingView"),
+      h("a", { href: "/vendor/opencharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")));
+}
+
+function MarketActivity({ coin, detail, trades, fomoUrl }) {
+  const [tab, setTab] = useState("Trades");
+  const wallets = new Map();
+  for (const trade of trades) {
+    const stats = wallets.get(trade.wallet) || { buys: 0, sells: 0, volume: 0 };
+    stats[trade.side === "buy" ? "buys" : "sells"]++;
+    stats.volume += trade.usd;
+    wallets.set(trade.wallet, stats);
+  }
+  const traders = [...wallets].sort(([, a], [, b]) => b.volume - a.volume).slice(0, 12);
+  const listing = tab === "Trades" ? trades.slice(0, 18) : traders;
+  const columns = tab === "Trades" ? ["Time", "Side", "Price", "USD size", "Wallet", "Transaction"]
+    : ["Wallet", "Buys", "Sells", "Sampled volume"];
+  const walletLink = (wallet) => h("a", { href: "https://solscan.io/account/" + wallet, target: "_blank",
+    rel: "noopener noreferrer", title: wallet }, shorten(wallet));
+  return h("section", { className: "market-activity", "aria-label": "Pool activity" },
+    h("div", { className: "activity-toolbar" },
+      h("div", { className: "filters", "aria-label": "Market activity views" },
+        ["Trades", "Traders", "Fomo Thesis"].map((name) => h(Button, { key: name, type: "button",
+          className: tab === name ? "selected" : "", "aria-pressed": tab === name,
+          onClick: () => setTab(name) }, name))),
+      tab !== "Fomo Thesis" && h("small", null, detail?.trades_at
+        ? (detail.trades_stale ? "Delayed · " : "") + "Pool swaps sampled " + time(detail.trades_at) + " WAT"
+        : "GeckoTerminal pool swaps")),
+    tab === "Fomo Thesis" ? h("div", { className: "fomo-thesis" },
+      h("a", { className: "fomo-link", href: fomoUrl, target: "_blank", rel: "noopener noreferrer" },
+        "Open " + (coin.symbol || coin.name || "token") + " in Fomo", h(Icon, { name: "arrow", size: 14 })),
+      h("p", null, "On the token page, open ", h("strong", null, "Feed"),
+        " and turn on ", h("strong", null, "Thesis only"), "."),
+      h("small", null, "If Fomo opens its home page, sign in and search for this mint:"),
+      h("code", null, coin.mint))
+      : listing.length ? h(Table, { className: "activity-table" },
+        h(TableHeader, null, h(TableRow, null, columns.map((name) => h(TableHead, { key: name }, name)))),
+        h(TableBody, null, tab === "Trades" ? listing.map((trade, index) => h(TableRow, { key: trade.id + ":" + index },
+          h(TableCell, null, time(trade.time)), h(TableCell, null, h(Badge, { variant: trade.side === "buy" ? "positive" : "danger" }, trade.side)),
+          h(TableCell, null, price(trade.price)), h(TableCell, null, money(trade.usd)), h(TableCell, null, walletLink(trade.wallet)),
+          h(TableCell, null, h("a", { href: "https://solscan.io/tx/" + trade.tx, target: "_blank", rel: "noopener noreferrer" }, "View ↗"))))
+          : traders.map(([wallet, stat]) => h(TableRow, { key: wallet }, h(TableCell, null, walletLink(wallet)),
+            h(TableCell, null, stat.buys), h(TableCell, null, stat.sells), h(TableCell, null, money(stat.volume))))))
+        : h("p", { className: "empty", role: "status" }, !detail ? "Loading pool activity…" :
+          detail.trades_stale ? "Pool trades are temporarily unavailable." : "No recent swaps reported for this pool."));
+}
+
+function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme }) {
+  const candles = chart?.candles || [];
+  const last = candles.at(-1);
+  const quote = detail?.quote || {};
+  const fallback = quote.price == null;
+  const fomoUrl = coin && "https://fomo.family/tokens/solana/" + coin.mint;
+  const trades = detail?.trades || [];
+  return h(Card, { id: "trading-chart", className: "trading-panel" },
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Trading chart"),
+      h(CardDescription, null, "Solana · USD · GeckoTerminal")),
+      h("div", { className: "chart-provider-links" },
+        h("a", { className: "fomo-link", href: "https://openmarket.xyz/chart/",
+          target: "_blank", rel: "noopener noreferrer" }, "Open OpenMarket ", h(Icon, { name: "arrow", size: 14 })),
+        fomoUrl && h("a", { className: "fomo-link", href: fomoUrl,
+          target: "_blank", rel: "noopener noreferrer" }, "Open in Fomo ", h(Icon, { name: "arrow", size: 14 })))),
+    h(CardContent, null,
+      h("div", { className: "chart-toolbar" },
+        h("select", { value: coin?.mint || "", "aria-label": "Chart coin", onChange: (e) => choose(e.target.value) },
+          h("option", { value: "", disabled: true }, "Select a coin"),
+          rows.map((r) => h("option", { key: r.mint, value: r.mint }, (r.symbol || r.name || shorten(r.mint)) +
+            (open.includes(r.mint) ? " · Paper position open" : "")))),
+        h("div", { className: "chart-intervals", "aria-label": "Candle interval" },
+          [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
+            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m")))),
+      coin && h("dl", { className: "instrument-metrics" },
+        [[fallback ? "Last candle close" : "Pool price", price(quote.price ?? last?.[4])],
+          ["Market cap", compactUsd(quote.market_cap)], ["FDV", compactUsd(quote.fdv)],
+          ["Liquidity", compactUsd(quote.liquidity)], ["24h pool volume", compactUsd(quote.volume_24h)]]
+          .map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
+      h("div", { className: "chart-summary" },
+        coin && open.includes(coin.mint) && h(Badge, { variant: "positive" }, "Paper position open"),
+        chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
+        detail?.quote_stale && h(Badge, { variant: "warning" }, detail.quote_at ? "Quote delayed" : "Quote unavailable"),
+        detail?.quote_at && h("small", null, "Quote checked " + time(detail.quote_at) + " WAT"),
+        chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT")),
+      last ? h(OpenChartsPlot, { key: coin.mint + ":" + coin.pool + ":" + interval,
+        candles, interval, events, trades, theme, symbol: coin.symbol || coin.name || shorten(coin.mint) })
+        : h("p", { className: "empty", role: "status" }, !coin ? "Waiting for a coin with a known pool."
+          : chart ? "No candles available for this pool and interval." : "Loading candles…"),
+      coin && h(MarketActivity, { coin, detail, trades, fomoUrl })));
+}
+
+const OPENUI_STORAGE = "overnight-openui-dashboards-v1";
+
+function savedOpenUIDashboards() {
+  try {
+    const value = JSON.parse(localStorage.getItem(OPENUI_STORAGE) || "[]");
+    return Array.isArray(value) ? value.slice(0, 24) : [];
+  } catch { return []; }
+}
+
+function OpenUIResult({ response, streaming, onAction }) {
+  const host = useRef(null);
+  const root = useRef(null);
+  const openui = window.__OpenUI;
+  useEffect(() => {
+    if (!host.current || !openui) return;
+    root.current = openui.createRoot(host.current);
+    return () => { root.current?.unmount(); root.current = null; };
+  }, [openui]);
+  useEffect(() => {
+    if (!root.current || !openui || !response) return;
+    root.current.render(openui.React.createElement(openui.Renderer, {
+      response, library: openui.openuiChatLibrary, isStreaming: streaming,
+      onAction, onError: (errors) => errors.length && console.warn("OpenUI render errors", errors),
+    }));
+  }, [openui, response, streaming, onAction]);
+  if (!openui) return h("p", { className: "openui-setup", role: "status" },
+    "OpenUI assets are not built yet. Run the setup commands in README.md, then reload this page.");
+  return h("div", { ref: host, className: "openui-result" });
+}
+
+async function readOpenUIStream(response, onDelta) {
+  if (!response.ok) throw new Error((await response.text()).replace(/^.*?<p>(.*?)<\/p>.*$/s, "$1") || "OpenUI request failed");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line);
+      if (event.error) throw new Error(event.error);
+      if (event.delta) onDelta(event.delta);
+    }
+    if (done) break;
+  }
+}
+
+function OpenUIWorkspace() {
+  const [mode, setMode] = useState("analyst");
+  const [prompt, setPrompt] = useState("");
+  const [title, setTitle] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [response, setResponse] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(savedOpenUIDashboards);
+  const [editingId, setEditingId] = useState(null);
+  const abort = useRef(null);
+
+  const store = (items) => {
+    setSaved(items);
+    try { localStorage.setItem(OPENUI_STORAGE, JSON.stringify(items)); } catch { /* Saving is optional. */ }
+  };
+  const submit = async (text = prompt, requestedMode = mode, history = messages, saveTitle = title, targetId = editingId) => {
+    const question = String(text || "").trim();
+    if (!question || streaming) return;
+    const nextMessages = [...history, { role: "user", content: question }].slice(-20);
+    setPrompt(""); setError(""); setResponse(""); setStreaming(true);
+    abort.current = new AbortController();
+    let generated = "";
+    try {
+      const result = await apiFetch("/api/openui/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: requestedMode, messages: nextMessages }), signal: abort.current.signal,
+      });
+      await readOpenUIStream(result, (delta) => { generated += delta; setResponse(generated); });
+      setMessages([...nextMessages, { role: "assistant", content: generated }].slice(-20));
+      if (requestedMode === "dashboard" && generated) {
+        const item = { id: targetId || crypto.randomUUID(), title: saveTitle.trim() || question.slice(0, 48),
+          prompt: question, response: generated, updatedAt: Date.now() };
+        store([item, ...saved.filter((row) => row.id !== item.id)].slice(0, 24));
+        setTitle(""); setEditingId(null);
+      }
+    } catch (reason) {
+      if (reason.name !== "AbortError") setError(reason.message || "OpenUI request failed");
+    } finally { setStreaming(false); abort.current = null; }
+  };
+  const action = (event) => {
+    if (event.type === "open_url" && event.params?.url) {
+      window.open(String(event.params.url), "_blank", "noopener,noreferrer");
+    } else if (event.humanFriendlyMessage) {
+      const values = event.formState ? "\nForm values: " + JSON.stringify(event.formState) : "";
+      submit(event.humanFriendlyMessage + values);
+    }
+  };
+  const refreshSaved = (item) => {
+    setMode("dashboard"); setTitle(item.title);
+    submit(item.prompt, "dashboard", [], item.title, item.id);
+  };
+  return h(Card, { id: "openui", className: "openui-workspace" },
+    h(CardHeader, null, h("div", null,
+      h(CardTitle, null, "OpenUI intelligence"),
+      h(CardDescription, null, "Ask the analyst or generate a live view from the latest paper-desk snapshot")),
+      h(Badge, { variant: "violet" }, "GENERATIVE UI")),
+    h(CardContent, null,
+      h("div", { className: "openui-tabs", role: "tablist", "aria-label": "OpenUI mode" },
+        [["analyst", "Analyst"], ["dashboard", "Dashboard builder"]].map(([value, label]) =>
+          h(Button, { key: value, type: "button", role: "tab", "aria-selected": mode === value,
+            className: mode === value ? "selected" : "", onClick: () => setMode(value) }, label))),
+      h("form", { className: "openui-composer", onSubmit: (event) => { event.preventDefault(); submit(); } },
+        mode === "dashboard" && h("input", { value: title, maxLength: 80, onChange: (event) => setTitle(event.target.value),
+          placeholder: "Dashboard title", "aria-label": "Dashboard title" }),
+        h("textarea", { value: prompt, maxLength: 12000, rows: 3, onChange: (event) => setPrompt(event.target.value),
+          placeholder: mode === "analyst" ? "Why are the strongest coins failing their filters?" :
+            "Show candidate scores, liquidity, status, and filter reasons with useful charts and tables.",
+          "aria-label": mode === "analyst" ? "Ask the analyst" : "Describe the dashboard" }),
+        h("div", { className: "openui-actions" },
+          streaming && h(Button, { type: "button", onClick: () => abort.current?.abort() }, "Stop"),
+          h(Button, { type: "submit", disabled: streaming || !prompt.trim(), className: "openui-submit" },
+            streaming ? "Generating…" : mode === "analyst" ? "Ask analyst" : editingId ? "Update and save" : "Build and save"),
+          editingId && h(Button, { type: "button", onClick: () => { setEditingId(null); setTitle(""); setPrompt(""); } }, "Cancel edit"))),
+      error && h("p", { className: "openui-error", role: "alert" }, error),
+      response && h("section", { className: "openui-current", "aria-label": "Generated OpenUI response" },
+        h(OpenUIResult, { response, streaming, onAction: action })),
+      mode === "dashboard" && h("section", { className: "saved-dashboards", "aria-label": "Saved generated dashboards" },
+        h("div", { className: "saved-heading" }, h("h3", null, "Saved dashboards"),
+          h("small", null, saved.length + " saved in this browser")),
+        saved.length ? h("div", { className: "saved-grid" }, saved.map((item) => h("article", { key: item.id, className: "saved-dashboard" },
+          h("div", { className: "saved-dashboard-head" }, h("div", null, h("strong", null, item.title),
+            h("small", null, new Date(item.updatedAt).toLocaleString("en-NG"))),
+            h("div", { className: "saved-controls" },
+              h(Button, { type: "button", onClick: () => refreshSaved(item) }, "Refresh"),
+              h(Button, { type: "button", onClick: () => { setPrompt(item.prompt); setTitle(item.title); setEditingId(item.id); } }, "Edit prompt"),
+              h(Button, { type: "button", onClick: () => {
+                if (window.confirm("Delete this saved dashboard from this browser?")) store(saved.filter((row) => row.id !== item.id));
+              } }, "Delete"))),
+          h(OpenUIResult, { response: item.response, streaming: false, onAction: action }))))
+          : h("p", { className: "empty" }, "Generated dashboards will be saved here."))));
+}
+
+
+function initialTheme() {
+  try {
+    const saved = localStorage.getItem("overnight-theme");
+    return ["light", "dark", "system"].includes(saved) ? saved : "dark";
+  } catch { return "dark"; }
+}
+
+function App({ onSignOut }) {
+  const [preference, setPreference] = useState(initialTheme);
+  const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const [section, setSection] = useState(() => location.hash.slice(1) || "dashboard");
+  const [split, setSplit] = useState(65);
+  const theme = preference === "system" ? (systemDark ? "dark" : "light") : preference;
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const system = (event) => setSystemDark(event.matches);
+    const navigate = () => setSection(location.hash.slice(1) || "dashboard");
+    media.addEventListener("change", system);
+    window.addEventListener("hashchange", navigate);
+    return () => { media.removeEventListener("change", system); window.removeEventListener("hashchange", navigate); };
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("overnight-theme", preference); } catch { /* Optional persistence. */ }
+  }, [theme, preference]);
+  const [data, setData] = useState(null);
+  const [failure, setFailure] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let timer;
+    const abort = new AbortController();
+    async function refresh() {
+      try {
+        const response = await apiFetch("/api/dashboard", { cache: "no-store", signal: abort.signal });
+        if (!response.ok) throw new Error("Snapshot unavailable");
+        const next = await response.json();
+        if (active) { setData(next); setFailure(false); }
+      } catch {
+        if (active) setFailure(true);
+      } finally {
+        if (active) timer = setTimeout(refresh, 5000);
+      }
+    }
+    refresh();
+    return () => { active = false; abort.abort(); clearTimeout(timer); };
+  }, []);
+  const info = data || { rows: [], balance: {}, points: [], events: [], market: {}, starting_cash: 0 };
+  const [selection, choose] = useState("");
+  const [interval, setInterval] = useState(5);
+  const open = info.open_mints || [];
+  const chartRows = info.rows.filter((row) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.pool));
+  const coin = chartRows.find((row) => row.mint === selection) ||
+    chartRows.find((row) => open.includes(row.mint)) || chartRows[0];
+  const mint = coin?.mint, pool = coin?.pool;
+  const chart = useRefreshPanel("/api/candles", mint && pool ? new URLSearchParams({ mint, pool, interval }).toString() : "", chartFallback);
+  const detail = useRefreshPanel("/api/market-detail", mint && pool ? new URLSearchParams({ mint, pool }).toString() : "", marketFallback);
+  const passed = info.rows.filter((r) => ["cleared", "watch", "buy"].includes(r.status)).length;
+  const count = (status) => info.rows.filter((r) => r.status === status).length;
+  const feedBadge = failure ? "Reconnecting" : info.connected ? "Feed live" : "Feed waiting";
+  return h("div", { className: "desk-shell" },
+    h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
+    h("aside", { className: "sidebar" },
+      h("a", { className: "brand", href: "#dashboard" }, h("span", { className: "brand-icon" }, h(Icon, { name: "logo", size: 22 })),
+        h("div", null, "Overnight Desk", h("small", null, "Solana paper desk"))),
+      h(NavigationMenu, { "aria-label": "Dashboard sections" },
+        [["dashboard", "Overview", "grid"], ["openui", "OpenUI", "wave"], ["workers", "Bots", "radar"], ["trading-chart", "Trading chart", "activity"], ["coin-feed", "Coin feed", "radar"], ["decisions", "Decisions", "activity"]]
+          .map(([id, label, icon]) => h("a", { key: id, href: "#" + id, "aria-current": section === id ? "location" : undefined },
+            h(Icon, { name: icon }), label))),
+      h("div", { className: "sidebar-foot" }, h(Marker),
+        h("div", null, failure ? "Reconnecting" : data ? "Desk online" : "Connecting", h("small", null, "Paper execution")))),
+    h("main", { className: "workspace", id: "dashboard" },
+      h("header", { className: "page-header" }, h("div", null,
+        h("h1", null, "Market overview"),
+        h("p", null, info.active ? "Paper session is running" : "Night session · 22:00–06:30 WAT")),
+        h(Menubar, { className: "header-badges", role: "group", "aria-label": "Desk controls" },
+          h("details", { className: "desk-settings" },
+            h("summary", null, "Appearance"),
+            h(Popover, null, h(ThemeSwitcher, { value: preference, onChange: setPreference }))),
+          h(Button, { type: "button", onClick: onSignOut }, "Sign out"),
+          h(Badge, { variant: "violet" }, "PAPER"),
+          h(Status, { status: failure ? "offline" : info.connected ? "online" : "maintenance" }, feedBadge))),
+      !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
+      failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
+      h("section", { className: "metrics", "aria-label": "Desk metrics" },
+        h(Metric, { label: "Paper equity", value: data ? money(info.balance.equity_usd ?? info.starting_cash) : "—",
+          detail: "Cash " + (data ? money(info.balance.cash_usd ?? info.starting_cash) : "—"), icon: "wallet", variant: "metric-violet" }),
+        h(Metric, { label: "Migrations", value: info.migrations ?? "—", detail: "Detected in the last hour", icon: "radar", variant: "metric-cyan" }),
+        h(Metric, { label: "Cleared candidates", value: data ? passed : "—", detail: count("needs_audit") + " awaiting audit", icon: "shield" }),
+        h(Metric, { label: "Feed coverage", value: age(info.coverage), detail: "Last observation " + age(info.feed_age) + " ago", icon: "wave" })),
+      h("section", { className: "chart-grid", "aria-label": "Equity and market signals",
+        style: { gridTemplateColumns: `minmax(0,${split}fr) minmax(0,${100 - split}fr)` } },
+        h(EquityChart, { points: info.points, starting: info.starting_cash }), h(Market, { data: info })),
+      h(Label, { className: "desk-resize" }, "Panel split", h("input", { type: "range", min: 45, max: 75,
+        value: split, onChange: (event) => setSplit(Number(event.target.value)) })),
+      h(OpenUIWorkspace),
+      h(WorkerActivity, { data: info, chart, disconnected: failure }),
+      h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
+        events: (info.chart_events || []).filter((event) => event.mint === mint) }),
+      h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }),
+      h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" }, h(Decisions, { events: info.events }))));
+}
+
+document.documentElement.dataset.theme = initialTheme() === "light" ? "light" : "dark";
+function DeskAccess() {
+  const [authenticated, grant] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  if (authenticated) return h(App, { onSignOut: () => { sessionAuthorization = undefined; grant(false); } });
+  async function signIn(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = new FormData(form);
+    setPending(true);
+    setError("");
+    try {
+      const bytes = new TextEncoder().encode("desk:" + input.get("password"));
+      sessionAuthorization = "Basic " + btoa(Array.from(bytes, (value) => String.fromCharCode(value)).join(""));
+      const response = await apiFetch("/api/dashboard", { cache: "no-store" });
+      if (response.status === 401) setError("The desk password was rejected.");
+      else if (!response.ok) setError("The desk is temporarily unavailable.");
+      else grant(true);
+      if (!response.ok) sessionAuthorization = undefined;
+    } catch {
+      sessionAuthorization = undefined;
+      setError("The desk API could not be reached.");
+    } finally {
+      form.reset();
+      setPending(false);
+    }
+  }
+  return h("main", { className: "startup" },
+    h(Card, null, h(CardHeader, null, h("div", null, h(CardTitle, null, "Overnight Desk"),
+      h(CardDescription, null, "Sign in with your existing paper desk password.")),
+      h(Badge, { variant: "violet" }, "PAPER")),
+      h(CardContent, null, h("form", { className: "desk-login", onSubmit: signIn },
+        h(Label, { htmlFor: "desk-password" }, "Desk password"),
+        h(Input, { id: "desk-password", name: "password", type: "password",
+          required: true, autoComplete: "current-password", autoFocus: true }),
+        error && h("p", { role: "alert" }, error),
+        h(Button, { type: "submit", disabled: pending }, pending ? "Signing in…" : "Sign in")))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(h(DeskAccess));

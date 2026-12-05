@@ -459,13 +459,24 @@ function MarketActivity({ coin, detail, trades, fomoUrl }) {
   return h("section", { className: "market-activity", "aria-label": "Pool activity" },
     h("div", { className: "activity-toolbar" },
       h("div", { className: "filters", "aria-label": "Market activity views" },
-        ["Trades", "Traders", "Fomo Thesis"].map((name) => h(Button, { key: name, type: "button",
+        ["Trades", "Traders", "Research", "Fomo Thesis"].map((name) => h(Button, { key: name, type: "button",
           className: tab === name ? "selected" : "", "aria-pressed": tab === name,
           onClick: () => setTab(name) }, name))),
-      tab !== "Fomo Thesis" && h("small", null, detail?.trades_at
+      ["Trades", "Traders"].includes(tab) && h("small", null, detail?.trades_at
         ? (detail.trades_stale ? "Delayed · " : "") + "Pool swaps sampled " + time(detail.trades_at) + " WAT"
         : "GeckoTerminal pool swaps")),
-    tab === "Fomo Thesis" ? h("div", { className: "fomo-thesis" },
+    tab === "Research" ? h("div", { className: "fomo-thesis" },
+      ["news", "copy"].map(kind => {
+        const item = detail?.signals?.[kind];
+        return h("article", { key: kind }, h("strong", null, kind === "copy" ? "Copy pick" : "News"),
+          item ? h("p", null, item.summary, " · ", h("a", { href: item.url, target: "_blank",
+            rel: "noopener noreferrer" }, "Source · " + time(item.at) + " WAT")) : h("p", null, "No recent source observation"));
+      }))
+    : tab === "Fomo Thesis" && detail?.signals?.thesis ? h("article", { className: "fomo-thesis" },
+      h("p", null, detail.signals.thesis.summary),
+      h("a", { href: detail.signals.thesis.url, target: "_blank", rel: "noopener noreferrer" },
+        "Source on Fomo · " + time(detail.signals.thesis.at) + " WAT"))
+    : tab === "Fomo Thesis" ? h("div", { className: "fomo-thesis" },
       h("a", { className: "fomo-link", href: fomoUrl, target: "_blank", rel: "noopener noreferrer" },
         "Open " + (coin.symbol || coin.name || "token") + " in Fomo", h(Icon, { name: "arrow", size: 14 })),
       h("p", null, "On the token page, open ", h("strong", null, "Feed"),

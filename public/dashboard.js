@@ -3,7 +3,7 @@ const { createElement: h, useEffect, useRef, useState } = React;
 const { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Input,
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell, Field, Label, Item, Pagination, NavigationMenu, Menubar, Drawer,
   Popover, MessageScroller, Toast, Spinner, Marker, Direction, ThemeSwitcher, Status } = deskUI;
-const API_ORIGIN = "https://paper-overnight-desk.arc-solis.com";
+const API_ORIGIN = window.overnightDeskConfig.apiOrigin;
 let sessionAuthorization;
 function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers);

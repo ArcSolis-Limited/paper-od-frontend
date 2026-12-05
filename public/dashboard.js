@@ -234,7 +234,30 @@ function BotAvatar({ role, motion }) {
       : h(BotCharacter, { character: role }));
 }
 
-function WorkerActivity({ data, chart, disconnected }) {
+function ScreeningHistory({ rows }) {
+  const [limit, setLimit] = useState(8);
+  return h(Card, { id: "screening-history" },
+    h(CardHeader, null, h(CardTitle, null, "Screening history"),
+      h(CardDescription, null, "Changes in migration status before paper entry")),
+    h(CardContent, null, rows.length
+      ? h(Table, null,
+        h(TableHeader, null, h(TableRow, null, ["Time (WAT)", "Coin", "Status", "Reason"].map(
+          name => h(TableHead, { key: name }, name)))),
+        h(TableBody, null, rows.slice(0, limit).map(row => h(TableRow, { key: row.id },
+          h(TableCell, null, row.ts ? time(row.ts) : "—"),
+          h(TableCell, null, h("a", { href: "https://pump.fun/coin/" + encodeURIComponent(row.mint),
+            target: "_blank", rel: "noopener noreferrer" }, row.symbol || shorten(row.mint))),
+          h(TableCell, null, row.status.replaceAll("_", " ")), h(TableCell, null, row.reason)))))
+      : h("p", { className: "empty" }, "Waiting for a screening decision"),
+      rows.length > 8 && h(Button, { type: "button", onClick: () => setLimit(limit === 8 ? 50 : 8) },
+        limit === 8 ? "Show recent history" : "Show fewer")));
+}
+
+function WorkerActivity({ data, chart, disconnected, coin }) {
+  const research = disconnected || chart?.stale ? null : chart?.research;
+  const asset = coin?.symbol || (coin?.mint ? shorten(coin.mint) : "");
+  const researchState = research ? "Running" : chart?.stale ? "Delayed" : "Standby";
+  const waiting = coin ? "Waiting for 13 consecutive closed candles" : "Select a coin for chart research";
   const workers = disconnected ? {} : data.workers || {};
   const known = Boolean(workers.observed_at);
   const pending = data.rows.filter((row) => row.status === "needs_audit").length;
@@ -247,10 +270,15 @@ function WorkerActivity({ data, chart, disconnected }) {
     ["chart", "Chart Reader", chart?.stale ? "Delayed" : chart?.candles?.length ? "Running" : "Standby",
       chart?.stale ? (chart.candles?.length ? "Showing the last available candles" : "Waiting for the candle provider")
         : chart?.candles?.length ? "Reading " + chart.source + " candles" : "Select a coin to load candles"],
-    ["forecast", "Forecaster", "Not configured", "Forecast model and worker are pending"],
+    ["forecast", "Forecaster", researchState, research
+      ? asset + " · 1h median-return projection " + research.projection_pct + "% · " + research.interval + "m candles"
+      : waiting],
     ["risk", "Risk Manager", workers.desk || "Unknown",
       known ? data.readiness + " · " + (data.balance.open_positions || 0) + " open" : "Waiting for supervisor heartbeat"],
-    ["debate", "Bull vs Bear", "Not configured", "Debate workflow and model are pending"],
+    ["debate", "Bull vs Bear", researchState, research
+      ? asset + " · Bull: " + research.up_bars + " rising closes, " + research.above_low_pct +
+        "% above low. Bear: " + research.down_bars + " falling closes, " + research.below_high_pct + "% below high."
+      : waiting],
   ];
   return h(Card, { id: "workers", className: "worker-panel" },
     h(CardHeader, null, h("div", null, h(CardTitle, null, "Bot activity"),
@@ -698,10 +726,11 @@ function App({ onSignOut }) {
       h(Label, { className: "desk-resize" }, "Panel split", h("input", { type: "range", min: 45, max: 75,
         value: split, onChange: (event) => setSplit(Number(event.target.value)) })),
       h(OpenUIWorkspace),
-      h(WorkerActivity, { data: info, chart, disconnected: failure }),
+      h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
       h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
         events: (info.chart_events || []).filter((event) => event.mint === mint) }),
       h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }),
+      h(ScreeningHistory, { rows: info.screening_history || [] }),
       h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" }, h(Decisions, { events: info.events }))));
 }
 

@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Overnight Desk",
+  "short_name": "Overnight Desk",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#15142a",
+  "theme_color": "#15142a",
+  "icons": [
+    {
+      "src": "/desk-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

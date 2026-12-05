@@ -234,6 +234,45 @@ function BotAvatar({ role, motion }) {
       : h(BotCharacter, { character: role }));
 }
 
+function PushPreferences() {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function update(remove) {
+    setBusy(true);
+    try {
+      if (!("PushManager" in window) || !("serviceWorker" in navigator)) {
+        throw new Error("Use a supported browser or open the Home Screen app on iPhone.");
+      }
+      if (!remove && await Notification.requestPermission() !== "granted") {
+        throw new Error("Enable notifications in this device’s settings.");
+      }
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration?.active) throw new Error("Reload once the Home Screen worker is ready.");
+      let subscription = await registration.pushManager.getSubscription();
+      if (!remove && !subscription) {
+        const response = await apiFetch("/api/push/config");
+        if (!response.ok) throw new Error("Unable to load push settings.");
+        const { publicKey } = await response.json();
+        if (!publicKey) throw new Error("The desk needs its Web Push signing key.");
+        const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+        subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+      }
+      if (subscription) {
+        const result = await apiFetch("/api/push/subscription", { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription, remove }) });
+        if (!result.ok) throw new Error("The desk could not save device preferences.");
+        if (remove) await subscription.unsubscribe();
+      }
+      setMessage(remove ? "Paper alerts disabled for this device." : "Paper alerts enabled for this device.");
+    } catch (error) { setMessage(error.message || "Device notifications unavailable."); }
+    finally { setBusy(false); }
+  }
+  return h("details", { className: "desk-settings" }, h("summary", null, "Alerts"),
+    h(Popover, null, h(Button, { disabled: busy, onClick: () => update(false) }, "Enable on this device"),
+      h(Button, { disabled: busy, onClick: () => update(true) }, "Disable"),
+      message && h("p", { role: "status" }, message)));
+}
+
 function ScreeningHistory({ rows }) {
   const [limit, setLimit] = useState(8);
   return h(Card, { id: "screening-history" },
@@ -709,6 +748,7 @@ function App({ onSignOut }) {
           h("details", { className: "desk-settings" },
             h("summary", null, "Appearance"),
             h(Popover, null, h(ThemeSwitcher, { value: preference, onChange: setPreference }))),
+          h(PushPreferences),
           h(Button, { type: "button", onClick: onSignOut }, "Sign out"),
           h(Badge, { variant: "violet" }, "PAPER"),
           h(Status, { status: failure ? "offline" : info.connected ? "online" : "maintenance" }, feedBadge))),

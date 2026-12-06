@@ -487,24 +487,26 @@ function chartMarkers(candles, interval, events, trades, mode) {
 
 const CHART_MIN = 270, CHART_MAX = 840, CHART_DEFAULT = 390;
 
-function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight }) {
+function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage }) {
   const drag = useRef(null);
   const host = useRef(null);
   const instance = useRef(null);
   const [markerMode, setMarkerMode] = useState("both");
   const library = window.OvernightOpenCharts;
+  const hasCandles = candles.length > 0 && Boolean(library);
 
   useEffect(() => {
-    if (!library) return;
+    if (!hasCandles) return;
     const panel = library.mount(host.current);
     instance.current = panel;
     return () => {
       panel.dispose();
       instance.current = null;
     };
-  }, [library]);
+  }, [library, hasCandles]);
 
   useEffect(() => {
+    if (!hasCandles) return;
     const close = candles.at(-1)[4];
     const pipDigits = close > 0 ? Math.max(2, Math.min(19, 4 - Math.floor(Math.log10(close)))) : 8;
     instance.current?.render({
@@ -513,14 +515,12 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       markers: chartMarkers(candles, interval, events, trades, markerMode),
       theme, symbol, pipDigits,
     });
-  }, [library, candles, interval, events, trades, markerMode, theme, symbol]);
-
-  if (!library) return h("p", { className: "empty", role: "status" }, "OpenCharts assets are unavailable.");
+  }, [hasCandles, candles, interval, events, trades, markerMode, theme, symbol]);
   const quote = detail?.quote || {};
   const resize = (next) => setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Math.round(next))));
   return h("div", { className: "desk-chart", style: { "--chart-height": height + "px" } },
     h("div", { className: "chart-tools" },
-      h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
+      hasCandles && h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
         h("option", { value: "both" }, "All trade markers"), h("option", { value: "pool" }, "Pool trades"),
         h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers")),
       h("details", { className: "chart-details" }, h("summary", null, "Pool details"),
@@ -530,8 +530,9 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
               ([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
           h("small", null, detail?.quote_at ? (detail.quote_stale ? "Delayed · " : "") + time(detail.quote_at) + " WAT" :
             detail?.quote_stale ? "Quote unavailable" : "Loading quote…")))),
-    h("div", { ref: host, "aria-label": "Interactive price and volume chart", role: "group" }),
-    h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
+    hasCandles && h("div", { ref: host, "aria-label": "Interactive price and volume chart", role: "group" }),
+    !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "OpenCharts assets are unavailable."),
+    hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
       "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
       title: "Drag to resize. Use arrow keys when focused.",
       onPointerDown: (event) => {
@@ -548,7 +549,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
         event.preventDefault();
         resize(target);
       } }, h("span", { "aria-hidden": true })),
-    h("div", { className: "chart-legend" },
+    hasCandles && h("div", { className: "chart-legend" },
       markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
       markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
       h("span", null, "OpenCharts · UTC"),
@@ -649,10 +650,10 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open"),
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
         chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT")),
-      last ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
-        candles, interval, events, trades, theme, detail, height, setHeight, symbol: coin.symbol || coin.name || shorten(coin.mint) })
-        : h("p", { className: "empty", role: "status" }, !coin ? "Waiting for a coin with a known pool."
-          : chart ? "No candles available for this pool and interval." : "Loading candles…"),
+      coin ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
+        candles, interval, events, trades, theme, detail, height, setHeight, symbol: coin.symbol || coin.name || shorten(coin.mint),
+        emptyMessage: chart ? "No candles available for this pool and interval." : "Loading candles…" })
+        : h("p", { className: "empty", role: "status" }, "Waiting for a coin with a known pool."),
       coin && h(MarketActivity, { key: network + ":" + coin.id, coin, detail, trades, fomoUrl, network })));
 }
 

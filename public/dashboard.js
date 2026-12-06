@@ -794,7 +794,7 @@ function App({ onSignOut }) {
     h("main", { className: "workspace", id: "dashboard" },
       h("header", { className: "page-header" }, h("div", null,
         h("h1", null, "Market overview"),
-        h("p", null, info.active ? "Paper session is running" : "Night session · 22:00–06:30 WAT")),
+        h("p", null, info.active ? "Paper session is running" : "Solana paper session starting · 24/7")),
         h(Menubar, { className: "header-badges", role: "group", "aria-label": "Desk controls" },
           h("details", { className: "desk-settings" },
             h("summary", null, "Appearance"),

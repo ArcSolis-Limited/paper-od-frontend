@@ -2,7 +2,7 @@
 const { createElement: h, useEffect, useRef, useState } = React;
 const { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Input,
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell, Field, Label, Item, Pagination, NavigationMenu, Menubar, Drawer,
-  Popover, MessageScroller, Toast, Spinner, Marker, Direction, ThemeSwitcher, Status } = deskUI;
+  MessageScroller, Message, Bubble, PromptInput, Toast, Spinner, Marker, Direction, ThemeSwitcher, Status } = deskUI;
 const API_ORIGIN = window.overnightDeskConfig.apiOrigin;
 let sessionAuthorization;
 function apiFetch(path, options = {}) {
@@ -17,6 +17,10 @@ const change = (x) => x == null ? "—" : (x > 0 ? "+" : "") + Number(x).toFixed
 const age = (x) => x == null || x < 0 ? "—" : x < 60 ? x + "s" : x < 3600 ? Math.floor(x / 60) + "m" : Math.floor(x / 3600) + "h " + Math.floor(x / 60) % 60 + "m";
 const shorten = (mint) => mint.slice(0, 5) + "…" + mint.slice(-5);
 const icons = {
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
+  bellOff: "m3 3 18 18M10 20a2 2 0 0 0 4 0M7 7c-1 2-1 5-2 7l-2 3h13m2-4V8a6 6 0 0 0-9-5",
+  chat: "M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.6-4A7.5 7.5 0 1 1 20 11.5ZM8.5 11h.01m3.5 0h.01m3.49 0h.01",
+  close: "m6 6 12 12M18 6 6 18",
   logo: "M2 13h4l3-7 4 12 3-7h6",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   radar: "M12 12l7-7 M12 3a9 9 0 1 0 9 9 M12 7a5 5 0 1 0 5 5 M12 12h.01",
@@ -57,7 +61,7 @@ function Metric({ label, value, detail, icon, variant }) {
 function EquityChart({ points, starting }) {
   const [selected, setSelected] = useState(null);
   const current = selected == null ? points[points.length - 1] : points[Math.min(points.length - 1, selected)];
-  const w = 650, ht = 204, left = 52, right = 628, top = 15, bottom = 168;
+  const w = 500, ht = 132, left = 49, right = 478, top = 12, bottom = 101;
   const values = points.map((p) => Number(p.equity_usd));
   const initial = Number(starting);
   const low = Math.floor(Math.min(...values, initial) - 1);
@@ -71,10 +75,10 @@ function EquityChart({ points, starting }) {
   const axis = Array.from({ length: 4 }, (_, i) => low + i * (high - low) / 3);
   const times = [...new Set(Array.from({ length: 5 }, (_, i) => Math.round(start + i * (end - start) / 4)))];
   return h(Card, { className: "equity-card" },
-    h(CardHeader, null, h("div", null, h(CardTitle, null, "Paper equity"), h(CardDescription, null, "Portfolio value across tonight’s session")),
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Paper equity"), h(CardDescription, null, "Current Solana session")),
       h("div", { className: "chart-value" }, h("strong", null, money(current?.equity_usd ?? starting)),
         h("span", null, current ? "Minute " + current.minute : "Starting cash"))),
-    h(CardContent, null, points.length ? h("svg", { className: "equity", viewBox: "0 0 " + w + " " + ht,
+    h(CardContent, null, points.length ? h("svg", { className: "equity", viewBox: "0 0 " + w + " " + ht, preserveAspectRatio: "none",
       role: "img", "aria-label": "Paper equity over session minutes", onPointerLeave: () => setSelected(null),
       onPointerMove: (event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
@@ -88,7 +92,7 @@ function EquityChart({ points, starting }) {
       axis.map((v) => h("g", { key: v },
         h("line", { x1: left, x2: right, y1: y(v), y2: y(v), className: "gridline" }),
         h("text", { x: left - 9, y: y(v) + 4, textAnchor: "end" }, "$" + v.toFixed(high - low < 5 ? 1 : 0)))),
-      times.map((t) => h("text", { key: t, x: x(t), y: 190, textAnchor: "middle" }, t + "m")),
+      times.map((t) => h("text", { key: t, x: x(t), y: 122, textAnchor: "middle" }, t + "m")),
       h("line", { x1: left, x2: right, y1: y(initial), y2: y(initial), className: "baseline" }),
       h("path", { d: path + " L" + coords[coords.length - 1][0] + " " + bottom + " L" + left + " " + bottom + " Z", fill: "url(#equity-fill)" }),
       h("path", { d: path, className: "equity-line" }),
@@ -107,7 +111,8 @@ function Market({ data }) {
         h("strong", null, h("i", { className: asset }), asset.toUpperCase()),
         [1, 4].map((period) => h("span", { key: period, className: market[asset + period] < 0 ? "negative" : "up" }, change(market[asset + period]))))),
       h("div", { className: "readiness-note" }, h(Icon, { name: "shield", size: 16 }), h("div", null,
-        h("strong", null, data.readiness || "Waiting for the desk"), h("small", null, "Market update ", age(data.market_age), " ago")))));
+        h("strong", null, data.readiness || "Waiting for the desk"), h("small", null, "Market update ", age(data.market_age), " ago"),
+        h("small", null, (data.migrations ?? "—") + " migrations · " + age(data.coverage) + " feed coverage")))));
 }
 
 function CoinFeed({ rows, lastRefresh, choose }) {
@@ -130,7 +135,7 @@ function CoinFeed({ rows, lastRefresh, choose }) {
   const inspect = (row) => { setSelected(row); drawer.current.showModal(); };
   const empty = filter === "migrations" && !group.length ? "No migrations detected in the last hour." :
     rows.length ? "No coins match these filters." : "Waiting for migration events.";
-  return h(Card, { className: "feed-card", id: "coin-feed" },
+  return h(Card, { className: "feed-card" },
     h(CardHeader, null, h("div", null, h(CardTitle, null, "Live coin feed"),
       h(CardDescription, null, filter === "migrations" ?
         "Pump.fun migrations detected in the last hour." :
@@ -236,15 +241,44 @@ function BotAvatar({ role, motion }) {
 
 function PushPreferences() {
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function update(remove) {
+  const [busy, setBusy] = useState(true);
+  const [enabled, setEnabled] = useState(false);
+  const supported = "PushManager" in window && "serviceWorker" in navigator && "Notification" in window;
+  const updateSubscription = (subscription, options) => apiFetch("/api/push/subscription", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription, ...options }),
+  });
+  useEffect(() => {
+    let mounted = true;
+    async function readState() {
+      try {
+        if (!supported || Notification.permission !== "granted") return;
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        if (!subscription) return;
+        const reply = await updateSubscription(subscription, { check: true });
+        if (!reply.ok) throw new Error("Could not check this device’s alert registration.");
+        const state = await reply.json();
+        if (mounted) setEnabled(state.enabled === true);
+      } catch (error) {
+        if (mounted) setMessage(error.message);
+      } finally { if (mounted) setBusy(false); }
+    }
+    readState();
+    return () => { mounted = false; };
+  }, [supported]);
+
+  async function toggle() {
+    if (!supported) {
+      setMessage("Use a supported browser or open the Home Screen app on iPhone.");
+      return;
+    }
     setBusy(true);
+    setMessage("");
     try {
-      if (!("PushManager" in window) || !("serviceWorker" in navigator)) {
-        throw new Error("Use a supported browser or open the Home Screen app on iPhone.");
-      }
+      const remove = enabled;
       if (!remove && await Notification.requestPermission() !== "granted") {
-        throw new Error("Enable notifications in this device’s settings.");
+        throw new Error("Notifications are blocked for this site.");
       }
       const registration = await navigator.serviceWorker.getRegistration();
       if (!registration?.active) throw new Error("Reload once the Home Screen worker is ready.");
@@ -253,64 +287,76 @@ function PushPreferences() {
         const response = await apiFetch("/api/push/config");
         if (!response.ok) throw new Error("Unable to load push settings.");
         const { publicKey } = await response.json();
-        if (!publicKey) throw new Error("The desk needs its Web Push signing key.");
+        if (!publicKey) throw new Error("Push alerts are unavailable on the server.");
         const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
         subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
       }
       if (subscription) {
-        const result = await apiFetch("/api/push/subscription", { method: "POST",
-          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription, remove }) });
+        const result = await updateSubscription(subscription, { remove });
         if (!result.ok) throw new Error("The desk could not save device preferences.");
-        if (remove) await subscription.unsubscribe();
+        if (remove) {
+          setEnabled(false);
+          await subscription.unsubscribe();
+        }
       }
-      setMessage(remove ? "Paper alerts disabled for this device." : "Paper alerts enabled for this device.");
+      setEnabled(!remove);
+      setMessage(remove ? "Solana fill alerts off." : "Solana fill alerts on for this device.");
     } catch (error) { setMessage(error.message || "Device notifications unavailable."); }
     finally { setBusy(false); }
   }
-  return h("details", { className: "desk-settings" }, h("summary", null, "Alerts"),
-    h(Popover, null, h(Button, { disabled: busy, onClick: () => update(false) }, "Enable on this device"),
-      h(Button, { disabled: busy, onClick: () => update(true) }, "Disable"),
-      message && h("p", { role: "status" }, message)));
+  useEffect(() => {
+    if (!message) return;
+    const timeout = setTimeout(() => setMessage(""), 6500);
+    return () => clearTimeout(timeout);
+  }, [message]);
+  const label = busy ? "Checking paper fill alerts" :
+    enabled ? "Solana fill alerts on · click to turn off" : "Solana fill alerts off · click to turn on";
+  return h("div", { className: "alert-control" },
+    h(Button, { type: "button", className: "icon-button", disabled: busy, onClick: toggle,
+      "aria-label": "Solana paper fill alerts", "aria-pressed": enabled, "aria-busy": busy, title: label },
+      h(Icon, { name: enabled ? "bell" : "bellOff", size: 17 })),
+    message && h(Toast, { className: "alert-toast", role: "status" }, message));
 }
 
-function ChainPaper({ books, now }) {
-  const [network, setNetwork] = useState("base");
-  const chains = [["base", "Base"], ["bsc", "BNB Chain"], ["eth", "Ethereum"],
-    ["robinhood", "Robinhood Chain"], ["elysium", "Elysium"]];
-  const book = books[network];
+const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB Chain"], ["eth", "Ethereum"],
+  ["robinhood", "Robinhood Chain"], ["elysium", "Elysium"]];
+const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", eth: "https://etherscan.io",
+  bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com" };
+const poolURL = (network, pool) => "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(pool);
+
+function ChainPools({ network, book, now, choose }) {
   const position = book?.position;
   const delayed = !book?.source_ok || now - book.observed_at > 300;
-  const poolLink = (row) => h("a", {
-    href: "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(row.pool),
-    target: "_blank", rel: "noopener noreferrer"
-  }, row.name);
-  return h(Card, { id: "chain-paper" },
-    h(CardHeader, null, h(CardTitle, null, "Multi-chain paper desk"),
-      h(CardDescription, null, "Separate $100 books · Indexed pool quotes · 1% modeled cost per side")),
+  return h(Card, { className: "feed-card" },
+    h(CardHeader, null, h("div", null, h(CardTitle, null, "Live pool feed"),
+      h(CardDescription, null, book?.source_ok && !delayed ? "Last scan " + time(book.observed_at) + " WAT" : "Waiting for a fresh pool scan")),
+      h(Badge, { variant: position ? "positive" : "secondary" }, position ? "Position open" : "1% modeled cost per side")),
     h(CardContent, null,
-      h("div", { className: "filters", "aria-label": "Paper network" },
-        chains.map(([id, name]) => h(Button, { key: id, type: "button",
-          className: network === id ? "selected" : "", "aria-pressed": network === id,
-          onClick: () => setNetwork(id) }, name))),
-      book ? h("p", null, "Cash " + money(book.cash) +
-        (delayed ? " · Feed delayed" : " · Last scan " + time(book.observed_at) + " WAT")) :
-        h("p", { className: "empty", role: "status" }, "Waiting for the first pool scan."),
-      position && h("p", null, "Open paper position · ", poolLink(position), " · Last mark ", price(position.mark),
-        delayed || now - position.marked_at > 300 ? " (stale)" : ""),
-      Boolean(book?.rows?.length) && h(Table, null,
+      position && h("p", null, "Open paper position · ", h("a", { href: "#trading-chart", onClick: () => choose(position.pool) },
+        position.name), " · Last mark ", price(position.mark), delayed || now - position.marked_at > 300 ? " (stale)" : ""),
+      book?.rows?.length ? h(Table, null,
         h(TableHeader, null, h(TableRow, null, ["Pool", "Price", "Liquidity", "Status"].map(
           title => h(TableHead, { key: title }, title)))),
-        h(TableBody, null, book.rows.slice(0, 12).map((row, index) => h(TableRow, { key: row.pool + ":" + index },
-          h(TableCell, null, poolLink(row)), h(TableCell, null, price(row.price)),
-          h(TableCell, null, money(row.liquidity)), h(TableCell, null, row.status))))),
-      h("h3", null, "Paper fills"),
-      book?.events?.length ? h(Table, null,
-        h(TableHeader, null, h(TableRow, null, ["Time (WAT)", "Side", "Pool", "Amount", "Reason"].map(
-          title => h(TableHead, { key: title }, title)))),
-        h(TableBody, null, book.events.slice(-12).reverse().map((row, index) => h(TableRow, { key: row.at + ":" + index },
-          h(TableCell, null, time(row.at)), h(TableCell, null, row.side), h(TableCell, null, poolLink(row)),
-          h(TableCell, null, money(row.usd)), h(TableCell, null, row.reason)))))
-        : h("p", { className: "empty" }, "No simulated fills yet.")));
+        h(TableBody, null, book.rows.map((row, index) => h(TableRow, { key: row.pool + ":" + index },
+          h(TableCell, null, h("a", { href: poolURL(network, row.pool), target: "_blank", rel: "noopener noreferrer" }, row.name)),
+          h(TableCell, null, price(row.price)), h(TableCell, null, money(row.liquidity)),
+          h(TableCell, null, row.status,
+            h("a", { href: "#trading-chart", className: "chart-shortcut", onClick: () => choose(row.pool) },
+              "Chart", h(Icon, { name: "activity", size: 12 })))))))
+        : h("p", { className: "empty", role: "status" }, "Waiting for indexed pools.")));
+}
+
+function ChainFills({ network, events }) {
+  return h(Card, { id: "decisions", className: "decisions" },
+    h(CardHeader, null, h(CardTitle, null, "Paper fills")),
+    h(CardContent, null, events.length ? h(Table, null,
+      h(TableHeader, null, h(TableRow, null, ["Time (WAT)", "Side", "Pool", "Amount", "Reason"].map(
+        title => h(TableHead, { key: title }, title)))),
+      h(TableBody, null, events.slice(-12).reverse().map((row, index) => h(TableRow, { key: row.at + ":" + index },
+        h(TableCell, null, time(row.at)), h(TableCell, null, h(Direction, { action: row.side })),
+        h(TableCell, null, h("a", { href: poolURL(network, row.pool), target: "_blank", rel: "noopener noreferrer" }, row.name)),
+        h(TableCell, null, money(row.usd)), h(TableCell, null, row.reason)))))
+      : h("p", { className: "empty" }, "No simulated fills yet.")));
 }
 
 function ScreeningHistory({ rows }) {
@@ -439,7 +485,10 @@ function chartMarkers(candles, interval, events, trades, mode) {
   return markers.sort((a, b) => a.time - b.time);
 }
 
-function OpenChartsPlot({ candles, interval, events, trades, theme, symbol }) {
+const CHART_MIN = 270, CHART_MAX = 840, CHART_DEFAULT = 390;
+
+function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight }) {
+  const drag = useRef(null);
   const host = useRef(null);
   const instance = useRef(null);
   const [markerMode, setMarkerMode] = useState("both");
@@ -467,12 +516,38 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol }) {
   }, [library, candles, interval, events, trades, markerMode, theme, symbol]);
 
   if (!library) return h("p", { className: "empty", role: "status" }, "OpenCharts assets are unavailable.");
-  return h("div", { className: "desk-chart" },
+  const quote = detail?.quote || {};
+  const resize = (next) => setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Math.round(next))));
+  return h("div", { className: "desk-chart", style: { "--chart-height": height + "px" } },
     h("div", { className: "chart-tools" },
       h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
         h("option", { value: "both" }, "All trade markers"), h("option", { value: "pool" }, "Pool trades"),
-        h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers"))),
+        h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers")),
+      h("details", { className: "chart-details" }, h("summary", null, "Pool details"),
+        h("div", null, h("dl", null,
+          [["Pool price", price(quote.price)], ["Market cap", compactUsd(quote.market_cap)], ["FDV", compactUsd(quote.fdv)],
+            ["Liquidity", compactUsd(quote.liquidity)], ["24h volume", compactUsd(quote.volume_24h)]].map(
+              ([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
+          h("small", null, detail?.quote_at ? (detail.quote_stale ? "Delayed · " : "") + time(detail.quote_at) + " WAT" :
+            detail?.quote_stale ? "Quote unavailable" : "Loading quote…")))),
     h("div", { ref: host, "aria-label": "Interactive price and volume chart", role: "group" }),
+    h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
+      "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
+      title: "Drag to resize. Use arrow keys when focused.",
+      onPointerDown: (event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.focus();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { start: event.clientY, height };
+      },
+      onPointerMove: (event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.start); },
+      onLostPointerCapture: () => { drag.current = null; },
+      onKeyDown: (event) => {
+        const target = { ArrowUp: height - 24, ArrowDown: height + 24, Home: CHART_MIN, End: CHART_MAX }[event.key];
+        if (target == null) return;
+        event.preventDefault();
+        resize(target);
+      } }, h("span", { "aria-hidden": true })),
     h("div", { className: "chart-legend" },
       markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
       markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
@@ -481,7 +556,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol }) {
       h("a", { href: "/vendor/opencharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")));
 }
 
-function MarketActivity({ coin, detail, trades, fomoUrl }) {
+function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
   const [tab, setTab] = useState("Trades");
   const wallets = new Map();
   for (const trade of trades) {
@@ -494,12 +569,15 @@ function MarketActivity({ coin, detail, trades, fomoUrl }) {
   const listing = tab === "Trades" ? trades.slice(0, 18) : traders;
   const columns = tab === "Trades" ? ["Time", "Side", "Price", "USD size", "Wallet", "Transaction"]
     : ["Wallet", "Buys", "Sells", "Sampled volume"];
-  const walletLink = (wallet) => h("a", { href: "https://solscan.io/account/" + wallet, target: "_blank",
-    rel: "noopener noreferrer", title: wallet }, shorten(wallet));
+  const explorer = EXPLORERS[network];
+  const walletLink = (wallet) => explorer ? h("a", {
+    href: explorer + (network === "solana" ? "/account/" : "/address/") + encodeURIComponent(wallet),
+    target: "_blank", rel: "noopener noreferrer", title: wallet
+  }, shorten(wallet)) : h("span", { title: wallet }, shorten(wallet));
   return h("section", { className: "market-activity", "aria-label": "Pool activity" },
     h("div", { className: "activity-toolbar" },
       h("div", { className: "filters", "aria-label": "Market activity views" },
-        ["Trades", "Traders", "Research", "Fomo Thesis"].map((name) => h(Button, { key: name, type: "button",
+        (network === "solana" ? ["Trades", "Traders", "Research", "Fomo Thesis"] : ["Trades", "Traders"]).map((name) => h(Button, { key: name, type: "button",
           className: tab === name ? "selected" : "", "aria-pressed": tab === name,
           onClick: () => setTab(name) }, name))),
       ["Trades", "Traders"].includes(tab) && h("small", null, detail?.trades_at
@@ -528,23 +606,31 @@ function MarketActivity({ coin, detail, trades, fomoUrl }) {
         h(TableBody, null, tab === "Trades" ? listing.map((trade, index) => h(TableRow, { key: trade.id + ":" + index },
           h(TableCell, null, time(trade.time)), h(TableCell, null, h(Badge, { variant: trade.side === "buy" ? "positive" : "danger" }, trade.side)),
           h(TableCell, null, price(trade.price)), h(TableCell, null, money(trade.usd)), h(TableCell, null, walletLink(trade.wallet)),
-          h(TableCell, null, h("a", { href: "https://solscan.io/tx/" + trade.tx, target: "_blank", rel: "noopener noreferrer" }, "View ↗"))))
+          h(TableCell, null, explorer ? h("a", { href: explorer + "/tx/" + encodeURIComponent(trade.tx), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : h("span", { title: trade.tx }, shorten(trade.tx)))))
           : traders.map(([wallet, stat]) => h(TableRow, { key: wallet }, h(TableCell, null, walletLink(wallet)),
             h(TableCell, null, stat.buys), h(TableCell, null, stat.sells), h(TableCell, null, money(stat.volume))))))
         : h("p", { className: "empty", role: "status" }, !detail ? "Loading pool activity…" :
           detail.trades_stale ? "Pool trades are temporarily unavailable." : "No recent swaps reported for this pool."));
 }
 
-function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme }) {
+function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel }) {
+  const [height, setHeight] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("overnight-chart-height"));
+      if (saved >= CHART_MIN && saved <= CHART_MAX) return saved;
+    } catch { /* Optional persistence. */ }
+    return CHART_DEFAULT;
+  });
+  useEffect(() => {
+    try { localStorage.setItem("overnight-chart-height", String(height)); } catch { /* Optional persistence. */ }
+  }, [height]);
   const candles = chart?.candles || [];
   const last = candles.at(-1);
-  const quote = detail?.quote || {};
-  const fallback = quote.price == null;
-  const fomoUrl = coin && "https://fomo.family/tokens/solana/" + coin.mint;
+  const fomoUrl = network === "solana" && coin && "https://fomo.family/tokens/solana/" + coin.mint;
   const trades = detail?.trades || [];
   return h(Card, { id: "trading-chart", className: "trading-panel" },
     h(CardHeader, null, h("div", null, h(CardTitle, null, "Trading chart"),
-      h(CardDescription, null, "Solana · USD · GeckoTerminal")),
+      h(CardDescription, null, networkLabel + " · USD · GeckoTerminal")),
       h("div", { className: "chart-provider-links" },
         h("a", { className: "fomo-link", href: "https://openmarket.xyz/chart/",
           target: "_blank", rel: "noopener noreferrer" }, "Open OpenMarket ", h(Icon, { name: "arrow", size: 14 })),
@@ -552,29 +638,22 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
           target: "_blank", rel: "noopener noreferrer" }, "Open in Fomo ", h(Icon, { name: "arrow", size: 14 })))),
     h(CardContent, null,
       h("div", { className: "chart-toolbar" },
-        h("select", { value: coin?.mint || "", "aria-label": "Chart coin", onChange: (e) => choose(e.target.value) },
+        h("select", { value: coin?.id || "", "aria-label": "Chart coin", onChange: (e) => choose(e.target.value) },
           h("option", { value: "", disabled: true }, "Select a coin"),
-          rows.map((r) => h("option", { key: r.mint, value: r.mint }, (r.symbol || r.name || shorten(r.mint)) +
-            (open.includes(r.mint) ? " · Paper position open" : "")))),
+          rows.map((r) => h("option", { key: r.id, value: r.id }, (r.symbol || r.name || shorten(r.mint)) +
+            (open.includes(r.id) ? " · Paper position open" : "")))),
         h("div", { className: "chart-intervals", "aria-label": "Candle interval" },
           [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
             onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m")))),
-      coin && h("dl", { className: "instrument-metrics" },
-        [[fallback ? "Last candle close" : "Pool price", price(quote.price ?? last?.[4])],
-          ["Market cap", compactUsd(quote.market_cap)], ["FDV", compactUsd(quote.fdv)],
-          ["Liquidity", compactUsd(quote.liquidity)], ["24h pool volume", compactUsd(quote.volume_24h)]]
-          .map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
       h("div", { className: "chart-summary" },
-        coin && open.includes(coin.mint) && h(Badge, { variant: "positive" }, "Paper position open"),
+        coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open"),
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
-        detail?.quote_stale && h(Badge, { variant: "warning" }, detail.quote_at ? "Quote delayed" : "Quote unavailable"),
-        detail?.quote_at && h("small", null, "Quote checked " + time(detail.quote_at) + " WAT"),
         chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT")),
-      last ? h(OpenChartsPlot, { key: coin.mint + ":" + coin.pool + ":" + interval,
-        candles, interval, events, trades, theme, symbol: coin.symbol || coin.name || shorten(coin.mint) })
+      last ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
+        candles, interval, events, trades, theme, detail, height, setHeight, symbol: coin.symbol || coin.name || shorten(coin.mint) })
         : h("p", { className: "empty", role: "status" }, !coin ? "Waiting for a coin with a known pool."
           : chart ? "No candles available for this pool and interval." : "Loading candles…"),
-      coin && h(MarketActivity, { coin, detail, trades, fomoUrl })));
+      coin && h(MarketActivity, { key: network + ":" + coin.id, coin, detail, trades, fomoUrl, network })));
 }
 
 const OPENUI_STORAGE = "overnight-openui-dashboards-v1";
@@ -627,17 +706,33 @@ async function readOpenUIStream(response, onDelta) {
   }
 }
 
-function OpenUIWorkspace() {
+function DeskChat() {
+  const [opened, setOpened] = useState(false);
   const [mode, setMode] = useState("analyst");
   const [prompt, setPrompt] = useState("");
   const [title, setTitle] = useState("");
   const [messages, setMessages] = useState([]);
-  const [response, setResponse] = useState("");
+  const [reply, setReply] = useState(null);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(savedOpenUIDashboards);
   const [editingId, setEditingId] = useState(null);
   const abort = useRef(null);
+  const launcher = useRef(null);
+  const composer = useRef(null);
+  const thread = useRef(null);
+  const nearEnd = useRef(true);
+  const setOpen = (value) => {
+    setOpened(value);
+    if (!value) launcher.current?.focus();
+  };
+  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (opened) composer.current?.focus();
+  }, [opened]);
+  useEffect(() => {
+    if (opened && thread.current && nearEnd.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [opened, messages, reply, streaming, error]);
 
   const store = (items) => {
     setSaved(items);
@@ -647,7 +742,8 @@ function OpenUIWorkspace() {
     const question = String(text || "").trim();
     if (!question || streaming) return;
     const nextMessages = [...history, { role: "user", content: question }].slice(-20);
-    setPrompt(""); setError(""); setResponse(""); setStreaming(true);
+    setPrompt(""); setError(""); setMessages(nextMessages); setReply(null); setStreaming(true);
+    nearEnd.current = true;
     abort.current = new AbortController();
     let generated = "";
     try {
@@ -655,8 +751,8 @@ function OpenUIWorkspace() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: requestedMode, messages: nextMessages }), signal: abort.current.signal,
       });
-      await readOpenUIStream(result, (delta) => { generated += delta; setResponse(generated); });
-      setMessages([...nextMessages, { role: "assistant", content: generated }].slice(-20));
+      await readOpenUIStream(result, (delta) => { generated += delta; setReply(generated); });
+      if (generated) setMessages([...nextMessages, { role: "assistant", content: generated }].slice(-20));
       if (requestedMode === "dashboard" && generated) {
         const item = { id: targetId || crypto.randomUUID(), title: saveTitle.trim() || question.slice(0, 48),
           prompt: question, response: generated, updatedAt: Date.now() };
@@ -665,11 +761,14 @@ function OpenUIWorkspace() {
       }
     } catch (reason) {
       if (reason.name !== "AbortError") setError(reason.message || "OpenUI request failed");
-    } finally { setStreaming(false); abort.current = null; }
+    } finally { setReply(null); setStreaming(false); abort.current = null; }
   };
   const action = (event) => {
     if (event.type === "open_url" && event.params?.url) {
-      window.open(String(event.params.url), "_blank", "noopener,noreferrer");
+      try {
+        const url = new URL(String(event.params.url));
+        if (url.protocol === "https:" || url.protocol === "http:") window.open(url.href, "_blank", "noopener,noreferrer");
+      } catch { /* A generated link can be malformed. */ }
     } else if (event.humanFriendlyMessage) {
       const values = event.formState ? "\nForm values: " + JSON.stringify(event.formState) : "";
       submit(event.humanFriendlyMessage + values);
@@ -679,34 +778,48 @@ function OpenUIWorkspace() {
     setMode("dashboard"); setTitle(item.title);
     submit(item.prompt, "dashboard", [], item.title, item.id);
   };
-  return h(Card, { id: "openui", className: "openui-workspace" },
-    h(CardHeader, null, h("div", null,
-      h(CardTitle, null, "OpenUI intelligence"),
-      h(CardDescription, null, "Ask the analyst or generate a live view from the latest paper-desk snapshot")),
-      h(Badge, { variant: "violet" }, "GENERATIVE UI")),
-    h(CardContent, null,
-      h("div", { className: "openui-tabs", role: "tablist", "aria-label": "OpenUI mode" },
-        [["analyst", "Analyst"], ["dashboard", "Dashboard builder"]].map(([value, label]) =>
-          h(Button, { key: value, type: "button", role: "tab", "aria-selected": mode === value,
-            className: mode === value ? "selected" : "", onClick: () => setMode(value) }, label))),
-      h("form", { className: "openui-composer", onSubmit: (event) => { event.preventDefault(); submit(); } },
-        mode === "dashboard" && h("input", { value: title, maxLength: 80, onChange: (event) => setTitle(event.target.value),
+  return h("div", { className: "desk-chat" },
+    h(Button, { ref: launcher, type: "button", className: "chat-launcher", onClick: () => setOpen(!opened),
+      "aria-expanded": opened, "aria-controls": "desk-chat-panel", "aria-label": opened ? "Close desk chat" : "Open desk chat",
+      title: opened ? "Close desk chat" : "Open desk chat" }, h(Icon, { name: opened ? "close" : "chat", size: 22 })),
+    h("section", { id: "desk-chat-panel", className: "chat-panel", hidden: !opened,
+      role: "dialog", "aria-labelledby": "desk-chat-title",
+      onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } } },
+      h("header", { className: "chat-header" }, h(Icon, { name: "chat", size: 19 }),
+        h("h2", { id: "desk-chat-title" }, "Desk chat"),
+        h("select", { value: mode, disabled: streaming, "aria-label": "Chat mode", onChange: (e) => setMode(e.target.value) },
+          h("option", { value: "analyst" }, "Analyst"), h("option", { value: "dashboard" }, "Dashboard builder")),
+        h(Button, { type: "button", className: "icon-button", "aria-label": "Collapse desk chat",
+          onClick: () => setOpen(false) }, h(Icon, { name: "close", size: 16 }))),
+      h(MessageScroller, { ref: thread, className: "chat-thread", "aria-label": "Conversation", role: "log",
+        tabIndex: 0, onScroll: (event) => {
+          const node = event.currentTarget;
+          nearEnd.current = node.scrollHeight - node.clientHeight - node.scrollTop < 56;
+        } },
+        !messages.length && h("p", { className: "chat-empty" }, "Ask about a scan, a paper fill, or market conditions."),
+        messages.map((turn, i) => h(Message, { key: i, "data-role": turn.role,
+          "aria-label": turn.role === "user" ? "You" : "Desk analyst" },
+          h(Bubble, null, turn.role === "user" ? turn.content :
+            h(OpenUIResult, { response: turn.content, streaming: false, onAction: action })))),
+        streaming && h(Message, { "data-role": "assistant" }, h(Bubble, null,
+          reply ? h(OpenUIResult, { response: reply, streaming: true, onAction: action }) : h("span", { role: "status" }, "Thinking…"))),
+        error && h("p", { className: "openui-error", role: "alert" }, error)),
+      h(PromptInput, { onSubmit: (event) => { event.preventDefault(); submit(); } },
+        mode === "dashboard" && h(Input, { value: title, maxLength: 80, onChange: (event) => setTitle(event.target.value),
           placeholder: "Dashboard title", "aria-label": "Dashboard title" }),
-        h("textarea", { value: prompt, maxLength: 12000, rows: 3, onChange: (event) => setPrompt(event.target.value),
-          placeholder: mode === "analyst" ? "Why are the strongest coins failing their filters?" :
-            "Show candidate scores, liquidity, status, and filter reasons with useful charts and tables.",
-          "aria-label": mode === "analyst" ? "Ask the analyst" : "Describe the dashboard" }),
+        h("textarea", { ref: composer, value: prompt, maxLength: 12000, rows: 2, onChange: (event) => setPrompt(event.target.value),
+          placeholder: mode === "analyst" ? "Message the analyst…" : "Describe a dashboard…", "aria-label": "Message",
+          onKeyDown: (event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault(); submit();
+          } }),
         h("div", { className: "openui-actions" },
-          streaming && h(Button, { type: "button", onClick: () => abort.current?.abort() }, "Stop"),
-          h(Button, { type: "submit", disabled: streaming || !prompt.trim(), className: "openui-submit" },
-            streaming ? "Generating…" : mode === "analyst" ? "Ask analyst" : editingId ? "Update and save" : "Build and save"),
-          editingId && h(Button, { type: "button", onClick: () => { setEditingId(null); setTitle(""); setPrompt(""); } }, "Cancel edit"))),
-      error && h("p", { className: "openui-error", role: "alert" }, error),
-      response && h("section", { className: "openui-current", "aria-label": "Generated OpenUI response" },
-        h(OpenUIResult, { response, streaming, onAction: action })),
-      mode === "dashboard" && h("section", { className: "saved-dashboards", "aria-label": "Saved generated dashboards" },
-        h("div", { className: "saved-heading" }, h("h3", null, "Saved dashboards"),
-          h("small", null, saved.length + " saved in this browser")),
+          editingId && h(Button, { type: "button", onClick: () => { setEditingId(null); setTitle(""); setPrompt(""); } }, "Cancel edit"),
+          streaming ? h(Button, { type: "button", onClick: () => abort.current?.abort() }, "Stop") :
+            h(Button, { type: "submit", disabled: !prompt.trim(), className: "openui-submit" },
+              mode === "analyst" ? "Send" : editingId ? "Update and save" : "Build and save"))),
+      mode === "dashboard" && h("details", { className: "saved-dashboards" },
+        h("summary", null, "Saved dashboards (" + saved.length + ")"),
         saved.length ? h("div", { className: "saved-grid" }, saved.map((item) => h("article", { key: item.id, className: "saved-dashboard" },
           h("div", { className: "saved-dashboard-head" }, h("div", null, h("strong", null, item.title),
             h("small", null, new Date(item.updatedAt).toLocaleString("en-NG"))),
@@ -731,15 +844,26 @@ function initialTheme() {
 function App({ onSignOut }) {
   const [preference, setPreference] = useState(initialTheme);
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
-  const [section, setSection] = useState(() => location.hash.slice(1) || "dashboard");
-  const [split, setSplit] = useState(65);
+  const [section, setSection] = useState(() => location.hash === "#chain-paper" ? "coin-feed" : location.hash.slice(1) || "dashboard");
+  const [network, setNetwork] = useState(() => location.hash === "#chain-paper" ? "base" : "solana");
+  const [selection, choose] = useState("");
+  const [interval, setInterval] = useState(5);
+  const selectNetwork = (id) => { setNetwork(id); choose(""); };
   const theme = preference === "system" ? (systemDark ? "dark" : "light") : preference;
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const system = (event) => setSystemDark(event.matches);
-    const navigate = () => setSection(location.hash.slice(1) || "dashboard");
+    const navigate = () => {
+      const target = location.hash.slice(1) || "dashboard";
+      if (target === "chain-paper") {
+        selectNetwork("base");
+        document.getElementById("coin-feed")?.scrollIntoView?.();
+      }
+      setSection(target === "chain-paper" ? "coin-feed" : target);
+    };
     media.addEventListener("change", system);
     window.addEventListener("hashchange", navigate);
+    if (location.hash === "#chain-paper") navigate();
     return () => { media.removeEventListener("change", system); window.removeEventListener("hashchange", navigate); };
   }, []);
   useEffect(() => {
@@ -768,62 +892,74 @@ function App({ onSignOut }) {
     return () => { active = false; abort.abort(); clearTimeout(timer); };
   }, []);
   const info = data || { rows: [], balance: {}, points: [], events: [], market: {}, starting_cash: 0 };
-  const [selection, choose] = useState("");
-  const [interval, setInterval] = useState(5);
-  const open = info.open_mints || [];
-  const chartRows = info.rows.filter((row) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.pool));
-  const coin = chartRows.find((row) => row.mint === selection) ||
-    chartRows.find((row) => open.includes(row.mint)) || chartRows[0];
+  const solana = network === "solana";
+  const networkLabel = NETWORKS.find(([id]) => id === network)[1];
+  const book = info.evm_paper?.[network];
+  const position = book?.position;
+  const open = solana ? info.open_mints || [] : position ? [position.pool] : [];
+  const evmRows = book?.rows || [];
+  const pools = position && !evmRows.some(row => row.pool === position.pool) ? [position, ...evmRows] : evmRows;
+  const chartRows = solana
+    ? info.rows.filter(row => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.pool)).map(row => ({ ...row, id: row.mint }))
+    : pools.map(row => ({ ...row, id: row.pool, mint: row.token }));
+  const coin = chartRows.find(row => row.id === selection) ||
+    chartRows.find(row => open.includes(row.id)) || chartRows[0];
   const mint = coin?.mint, pool = coin?.pool;
-  const chart = useRefreshPanel("/api/candles", mint && pool ? new URLSearchParams({ mint, pool, interval }).toString() : "", chartFallback);
-  const detail = useRefreshPanel("/api/market-detail", mint && pool ? new URLSearchParams({ mint, pool }).toString() : "", marketFallback);
-  const passed = info.rows.filter((r) => ["cleared", "watch", "buy"].includes(r.status)).length;
-  const count = (status) => info.rows.filter((r) => r.status === status).length;
-  const feedBadge = failure ? "Reconnecting" : info.connected ? "Feed live" : "Feed waiting";
+  const params = mint && pool ? { mint, pool, ...(solana ? {} : { network }) } : null;
+  const chart = useRefreshPanel("/api/candles", params ? new URLSearchParams({ ...params, interval }).toString() : "", chartFallback);
+  const detail = useRefreshPanel("/api/market-detail", params ? new URLSearchParams(params).toString() : "", marketFallback);
+  const events = solana ? (info.chart_events || []).filter(event => event.mint === mint) :
+    (book?.events || []).filter(event => event.pool === pool).map(event => ({ ...event, action: event.side }));
+  const feedReady = solana ? info.connected : book?.source_ok && info.now - book.observed_at <= 300;
+  const feedBadge = failure ? "Reconnecting" : feedReady ? "Feed live" : "Feed waiting";
   return h("div", { className: "desk-shell" },
     h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
     h("aside", { className: "sidebar" },
       h("a", { className: "brand", href: "#dashboard" }, h("span", { className: "brand-icon" }, h(Icon, { name: "logo", size: 22 })),
-        h("div", null, "Overnight Desk", h("small", null, "Solana paper desk"))),
+        h("div", null, "Overnight Desk", h("small", null, "Paper trading desk"))),
       h(NavigationMenu, { "aria-label": "Dashboard sections" },
-        [["dashboard", "Overview", "grid"], ["openui", "OpenUI", "wave"], ["workers", "Bots", "radar"], ["trading-chart", "Trading chart", "activity"], ["coin-feed", "Coin feed", "radar"], ["chain-paper", "Chain paper", "activity"], ["decisions", "Decisions", "activity"]]
-          .map(([id, label, icon]) => h("a", { key: id, href: "#" + id, "aria-current": section === id ? "location" : undefined },
+        [["dashboard", "Overview", "grid"], ["workers", "Bots", "radar"], ["trading-chart", "Trading chart", "activity"], ["coin-feed", "Markets", "radar"], ["decisions", "Decisions", "activity"]]
+          .map(([id, label, icon]) => h("a", { key: id, href: "#" + id, onClick: id === "workers" && !solana ? () => {
+              selectNetwork("solana");
+              requestAnimationFrame(() => document.getElementById("workers")?.scrollIntoView?.());
+            } : undefined, "aria-current": section === id ? "location" : undefined },
             h(Icon, { name: icon }), label))),
       h("div", { className: "sidebar-foot" }, h(Marker),
-        h("div", null, failure ? "Reconnecting" : data ? "Desk online" : "Connecting", h("small", null, "Paper execution")))),
+        h("div", null, failure ? "Reconnecting" : data ? "Desk online" : "Connecting", h("small", null, "Simulation")))),
     h("main", { className: "workspace", id: "dashboard" },
       h("header", { className: "page-header" }, h("div", null,
         h("h1", null, "Market overview"),
-        h("p", null, info.active ? "Paper session is running" : "Solana paper session starting · 24/7")),
+        h("p", null, "Paper trading · 24/7")),
         h(Menubar, { className: "header-badges", role: "group", "aria-label": "Desk controls" },
-          h("details", { className: "desk-settings" },
-            h("summary", null, "Appearance"),
-            h(Popover, null, h(ThemeSwitcher, { value: preference, onChange: setPreference }))),
+          h(Status, { status: failure ? "offline" : feedReady ? "online" : "maintenance" }, feedBadge),
+          h(ThemeSwitcher, { value: preference, onChange: setPreference }),
           h(PushPreferences),
-          h(Button, { type: "button", onClick: onSignOut }, "Sign out"),
-          h(Badge, { variant: "violet" }, "PAPER"),
-          h(Status, { status: failure ? "offline" : info.connected ? "online" : "maintenance" }, feedBadge))),
+          h(Button, { type: "button", onClick: onSignOut }, "Sign out"))),
       !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
       failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
-      h("section", { className: "metrics", "aria-label": "Desk metrics" },
-        h(Metric, { label: "Paper equity", value: data ? money(info.balance.equity_usd ?? info.starting_cash) : "—",
-          detail: "Cash " + (data ? money(info.balance.cash_usd ?? info.starting_cash) : "—"), icon: "wallet", variant: "metric-violet" }),
-        h(Metric, { label: "Migrations", value: info.migrations ?? "—", detail: "Detected in the last hour", icon: "radar", variant: "metric-cyan" }),
-        h(Metric, { label: "Cleared candidates", value: data ? passed : "—", detail: count("needs_audit") + " awaiting audit", icon: "shield" }),
-        h(Metric, { label: "Feed coverage", value: age(info.coverage), detail: "Last observation " + age(info.feed_age) + " ago", icon: "wave" })),
-      h("section", { className: "chart-grid", "aria-label": "Equity and market signals",
-        style: { gridTemplateColumns: `minmax(0,${split}fr) minmax(0,${100 - split}fr)` } },
-        h(EquityChart, { points: info.points, starting: info.starting_cash }), h(Market, { data: info })),
-      h(Label, { className: "desk-resize" }, "Panel split", h("input", { type: "range", min: 45, max: 75,
-        value: split, onChange: (event) => setSplit(Number(event.target.value)) })),
-      h(OpenUIWorkspace),
-      h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
-      h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
-        events: (info.chart_events || []).filter((event) => event.mint === mint) }),
-      h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }),
-      h(ChainPaper, { books: info.evm_paper || {}, now: info.now }),
-      h(ScreeningHistory, { rows: info.screening_history || [] }),
-      h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" }, h(Decisions, { events: info.events }))));
+      h("section", { id: "coin-feed", className: "market-workspace", "aria-label": "Markets" },
+        h("span", { id: "chain-paper", "aria-hidden": true }),
+        h("div", { className: "network-switcher", role: "group", "aria-label": "Network" },
+          NETWORKS.map(([id, label]) => h(Button, { key: id, type: "button", "aria-pressed": network === id,
+            onClick: () => selectNetwork(id) }, label))),
+        solana ? h("section", { className: "chart-grid", "aria-label": "Equity and market signals" },
+          h(EquityChart, { points: info.points, starting: data ? info.starting_cash : null }),
+          h(Market, { data: info })) :
+          h("div", { className: "chain-totals", "aria-label": networkLabel + " paper balance" },
+            h(Metric, { label: "Cash", value: money(book?.cash), detail: networkLabel, icon: "wallet" }),
+            h(Metric, { label: "Indexed pools", value: book?.rows?.length ?? "—",
+              detail: book?.observed_at ? "Last scan " + time(book.observed_at) + " WAT" : "Waiting for scan", icon: "radar" }),
+            h(Metric, { label: "Position", value: position ? "Open" : "Flat", detail: position?.name || "No open position", icon: "activity" })),
+        solana ? h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }) :
+          h(ChainPools, { network, book, now: info.now, choose }),
+        h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
+          events, network, networkLabel }),
+        solana && h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
+        solana && h(ScreeningHistory, { rows: info.screening_history || [] }),
+        h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" },
+          solana ? h(Decisions, { events: info.events }) : h(ChainFills, { network, events: book?.events || [] })))),
+    h(DeskChat));
+
 }
 
 document.documentElement.dataset.theme = initialTheme() === "light" ? "light" : "dark";

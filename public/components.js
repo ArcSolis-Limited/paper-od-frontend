@@ -19,6 +19,11 @@ window.deskUI = (() => {
     Drawer: slot("dialog", "drawer"),
     Popover: slot("div", "desk-popover"),
     MessageScroller: slot("div", "message-scroller"),
+    // Slots for the shadcn AI Elements Chat composition.
+    // https://ui.shadcn.com/docs/ai-elements/radix/chat
+    Message: slot("article", "chat-message"),
+    Bubble: slot("div", "chat-bubble"),
+    PromptInput: slot("form", "chat-prompt"),
     Toast: slot("div", "desk-toast"),
     Spinner: (props) => h("span", { className: "desk-spinner", "aria-hidden": true, ...props }),
     Marker: (props) => h("span", { className: "mini-dot", "aria-hidden": true, ...props }),

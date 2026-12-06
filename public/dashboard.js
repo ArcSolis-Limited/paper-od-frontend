@@ -703,7 +703,19 @@ function OpenUIResult({ response, streaming, onAction }) {
 }
 
 async function readOpenUIStream(response, onDelta) {
-  if (!response.ok) throw new Error((await response.text()).replace(/^.*?<p>(.*?)<\/p>.*$/s, "$1") || "OpenUI request failed");
+  if (!response.ok) {
+    const fallback = response.status === 503 ? "The analyst is temporarily unavailable." :
+      response.status === 401 ? "Your desk session has expired. Sign out and back in." :
+        "The analyst request failed (HTTP " + response.status + ").";
+    const body = new DOMParser().parseFromString(await response.text(), "text/html");
+    const detail = [...body.querySelectorAll("p")].map(node => node.textContent.trim())
+      .find(line => line.startsWith("Message: "));
+    const message = detail?.slice("Message: ".length).trim();
+    if (message?.startsWith("THESYS_API_KEY is not configured")) {
+      throw new Error("The analyst needs a Thesys inference API key on the server.");
+    }
+    throw new Error(message && message.length < 300 ? message : fallback);
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

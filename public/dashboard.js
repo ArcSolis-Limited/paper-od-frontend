@@ -121,10 +121,9 @@ function CoinFeed({ rows, lastRefresh, choose }) {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
   const drawer = useRef(null);
-  const filterNames = [["all", "All coins"], ["migrations", "Migrations"],
+  const filterNames = [["all", "All coins"],
     ["audit", "Needs audit"], ["filtered", "Filtered"]];
   const group = rows.filter((r) => filter === "all" ||
-    (filter === "migrations" && r.seen_at != null) ||
     (filter === "audit" && r.status === "needs_audit") ||
     (filter === "filtered" && ["filtered", "audit_failed", "skip"].includes(r.status)));
   const queryText = query.trim().toLowerCase();
@@ -133,13 +132,10 @@ function CoinFeed({ rows, lastRefresh, choose }) {
   const pageCount = Math.max(1, Math.ceil(visible.length / 10));
   const current = Math.min(page, pageCount - 1);
   const inspect = (row) => { setSelected(row); drawer.current.showModal(); };
-  const empty = filter === "migrations" && !group.length ? "No migrations detected in the last hour." :
-    rows.length ? "No coins match these filters." : "Waiting for migration events.";
+  const empty = rows.length ? "No coins match these filters." : "Waiting for migration events.";
   return h(Card, { className: "feed-card" },
     h(CardHeader, null, h("div", null, h(CardTitle, null, "Live coin feed"),
-      h(CardDescription, null, filter === "migrations" ?
-        "Pump.fun migrations detected in the last hour." :
-        "Recent Pump.fun migrations screened for PumpSwap liquidity and activity.")),
+      h(CardDescription, null, "Recent Pump.fun migrations screened for PumpSwap liquidity and activity.")),
       h(Badge, { variant: "secondary" }, visible.length + (visible.length === 1 ? " coin" : " coins"))),
     h(CardContent, null,
       h("div", { className: "feed-controls" },
@@ -360,7 +356,7 @@ function ChainFills({ network, events }) {
 }
 
 function ScreeningHistory({ rows }) {
-  const [limit, setLimit] = useState(8);
+  const [expanded, setExpanded] = useState(false);
   return h(Card, { id: "screening-history" },
     h(CardHeader, null, h(CardTitle, null, "Screening history"),
       h(CardDescription, null, "Changes in migration status before paper entry")),
@@ -368,14 +364,17 @@ function ScreeningHistory({ rows }) {
       ? h(Table, null,
         h(TableHeader, null, h(TableRow, null, ["Time (WAT)", "Coin", "Status", "Reason"].map(
           name => h(TableHead, { key: name }, name)))),
-        h(TableBody, null, rows.slice(0, limit).map(row => h(TableRow, { key: row.id },
+        h(TableBody, { id: "screening-history-rows" }, (expanded ? rows : rows.slice(0, 8)).map(row => h(TableRow, { key: row.id },
           h(TableCell, null, row.ts ? time(row.ts) : "—"),
           h(TableCell, null, h("a", { href: "https://pump.fun/coin/" + encodeURIComponent(row.mint),
             target: "_blank", rel: "noopener noreferrer" }, row.symbol || shorten(row.mint))),
           h(TableCell, null, row.status.replaceAll("_", " ")), h(TableCell, null, row.reason)))))
       : h("p", { className: "empty" }, "Waiting for a screening decision"),
-      rows.length > 8 && h(Button, { type: "button", onClick: () => setLimit(limit === 8 ? 50 : 8) },
-        limit === 8 ? "Show recent history" : "Show fewer")));
+      rows.length > 0 && h("div", { className: "history-actions" },
+        h(Button, { type: "button", variant: "outline", className: "history-button", disabled: rows.length <= 8,
+          "aria-controls": "screening-history-rows", "aria-expanded": expanded && rows.length > 8,
+          onClick: () => setExpanded(!expanded) },
+          expanded && rows.length > 8 ? "Show fewer" : "Show recent history"))));
 }
 
 function WorkerActivity({ data, chart, disconnected, coin }) {
@@ -487,11 +486,17 @@ function chartMarkers(candles, interval, events, trades, mode) {
 
 const CHART_MIN = 270, CHART_MAX = 840, CHART_DEFAULT = 390;
 
-function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage }) {
+function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage, requestedScale, setRequestedScale }) {
   const drag = useRef(null);
   const host = useRef(null);
   const instance = useRef(null);
   const [markerMode, setMarkerMode] = useState("both");
+  const quote = detail?.quote || {};
+  // The feed supplies a spot market cap. Apply its implied supply to historical price candles.
+  const supply = quote.market_cap / quote.price;
+  const capAvailable = !detail?.quote_stale && Number.isFinite(supply) && supply > 0;
+  const scale = requestedScale === "market-cap" && capAvailable ? "market-cap" : "price";
+  const factor = scale === "market-cap" ? supply : 1;
   const library = window.OvernightOpenCharts;
   const hasCandles = candles.length > 0 && Boolean(library);
 
@@ -503,23 +508,30 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       panel.dispose();
       instance.current = null;
     };
-  }, [library, hasCandles]);
+  }, [library, hasCandles, scale]);
 
   useEffect(() => {
     if (!hasCandles) return;
-    const close = candles.at(-1)[4];
+    const close = candles.at(-1)[4] * factor;
     const pipDigits = close > 0 ? Math.max(2, Math.min(19, 4 - Math.floor(Math.log10(close)))) : 8;
     instance.current?.render({
-      candles: candles.map(([time, open, high, low, close, volume]) => ({ time, open, high, low, close, volume })),
+      candles: candles.map(([time, open, high, low, close, volume]) => ({
+        time, open: open * factor, high: high * factor, low: low * factor, close: close * factor, volume,
+      })),
       timeframe: interval === 60 ? "1h" : interval + "m",
       markers: chartMarkers(candles, interval, events, trades, markerMode),
-      theme, symbol, pipDigits,
+      theme, symbol: scale === "market-cap" ? symbol + " · Est. cap (USD)" : symbol, pipDigits,
     });
-  }, [hasCandles, candles, interval, events, trades, markerMode, theme, symbol]);
-  const quote = detail?.quote || {};
+  }, [hasCandles, candles, interval, events, trades, markerMode, theme, symbol, scale, factor]);
   const resize = (next) => setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Math.round(next))));
   return h("div", { className: "desk-chart", style: { "--chart-height": height + "px" } },
     h("div", { className: "chart-tools" },
+      hasCandles && h("div", { className: "chart-scale", role: "group", "aria-label": "Chart scale" },
+        h(Button, { type: "button", "aria-pressed": scale === "price", onClick: () => setRequestedScale("price") }, "Price"),
+        h(Button, { type: "button", disabled: !capAvailable, "aria-pressed": scale === "market-cap",
+          onClick: () => setRequestedScale("market-cap"),
+          title: capAvailable ? "Estimated using the latest implied supply" : "Waiting for a fresh market cap and price quote" },
+          "Market Cap")),
       hasCandles && h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
         h("option", { value: "both" }, "All trade markers"), h("option", { value: "pool" }, "Pool trades"),
         h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers")),
@@ -530,7 +542,8 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
               ([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
           h("small", null, detail?.quote_at ? (detail.quote_stale ? "Delayed · " : "") + time(detail.quote_at) + " WAT" :
             detail?.quote_stale ? "Quote unavailable" : "Loading quote…")))),
-    hasCandles && h("div", { ref: host, "aria-label": "Interactive price and volume chart", role: "group" }),
+    hasCandles && h("div", { key: scale, ref: host, role: "group",
+      "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
     !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "OpenCharts assets are unavailable."),
     hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
       "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
@@ -552,6 +565,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
     hasCandles && h("div", { className: "chart-legend" },
       markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
       markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
+      scale === "market-cap" && h("span", null, "Estimated cap · Latest implied supply applied to all candles"),
       h("span", null, "OpenCharts · UTC"),
       h("a", { href: "https://www.tradingview.com/", target: "_blank", rel: "noopener noreferrer" }, "TradingView"),
       h("a", { href: "/vendor/opencharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")));
@@ -615,6 +629,7 @@ function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
 }
 
 function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel }) {
+  const [requestedScale, setRequestedScale] = useState("price");
   const [height, setHeight] = useState(() => {
     try {
       const saved = Number(localStorage.getItem("overnight-chart-height"));
@@ -651,7 +666,7 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
         chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT")),
       coin ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
-        candles, interval, events, trades, theme, detail, height, setHeight, symbol: coin.symbol || coin.name || shorten(coin.mint),
+        candles, interval, events, trades, theme, detail, height, setHeight, requestedScale, setRequestedScale, symbol: coin.symbol || coin.name || shorten(coin.mint),
         emptyMessage: chart ? "No candles available for this pool and interval." : "Loading candles…" })
         : h("p", { className: "empty", role: "status" }, "Waiting for a coin with a known pool."),
       coin && h(MarketActivity, { key: network + ":" + coin.id, coin, detail, trades, fomoUrl, network })));

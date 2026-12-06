@@ -9,6 +9,7 @@ window.deskUI = (() => {
   const slot = (tag, name) => forwardRef(({ className = "", ...props }, ref) =>
     h(tag, { ref, "data-slot": name, className: [name, className].filter(Boolean).join(" "), ...props }));
   const TableElement = slot("table", "table");
+  const ButtonElement = slot("button", "button");
   return {
     Field: slot("div", "field"),
     Label: slot("label", "label"),
@@ -42,7 +43,7 @@ window.deskUI = (() => {
     CardContent: slot("div", "card-content"),
     Badge: ({ variant = "secondary", ...props }) =>
       h("span", { "data-slot": "badge", className: "badge " + variant, ...props }),
-    Button: slot("button", "button"),
+    Button: forwardRef(({ variant, ...props }, ref) => h(ButtonElement, { ref, "data-variant": variant, ...props })),
     Input: slot("input", "input"),
     Table: (props) => h("div", { "data-slot": "table-container", className: "table-container" }, h(TableElement, props)),
     TableHeader: slot("thead", "table-header"),

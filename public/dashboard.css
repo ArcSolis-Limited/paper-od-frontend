@@ -566,3 +566,24 @@ body { background:var(--background); }
   .chain-totals .metric-value { font-size:15px; }
   .network-switcher .button { padding:6px 8px; }
 }
+
+.chart-scale { display:inline-flex; align-items:center; gap:3px; }
+.chart-scale .button { border:1px solid transparent; white-space:nowrap; }
+.chart-scale .button[aria-pressed="true"] { border-color:var(--border); background:var(--card); color:var(--foreground); }
+.history-actions { display:flex; justify-content:flex-end; margin-top:12px; }
+.history-button.button[data-variant="outline"] {
+  min-height:34px; padding:7px 13px; border:1px solid var(--muted); border-radius:8px;
+  background:var(--background); color:var(--foreground); font-weight:550; cursor:pointer;
+}
+.history-button.button[data-variant="outline"]:hover:not(:disabled) {
+  border-color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,var(--background));
+}
+.history-button.button[data-variant="outline"]:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+.history-button.button[data-variant="outline"]:active:not(:disabled) {
+  background:color-mix(in srgb,var(--accent) 24%,var(--background)); transform:translateY(1px);
+}
+.history-button.button[data-variant="outline"]:disabled {
+  border-color:var(--border); opacity:.45; cursor:not-allowed;
+}

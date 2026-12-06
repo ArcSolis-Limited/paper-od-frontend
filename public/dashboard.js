@@ -273,6 +273,46 @@ function PushPreferences() {
       message && h("p", { role: "status" }, message)));
 }
 
+function ChainPaper({ books, now }) {
+  const [network, setNetwork] = useState("base");
+  const chains = [["base", "Base"], ["bsc", "BNB Chain"], ["eth", "Ethereum"],
+    ["robinhood", "Robinhood Chain"], ["elysium", "Elysium"]];
+  const book = books[network];
+  const position = book?.position;
+  const delayed = !book?.source_ok || now - book.observed_at > 300;
+  const poolLink = (row) => h("a", {
+    href: "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(row.pool),
+    target: "_blank", rel: "noopener noreferrer"
+  }, row.name);
+  return h(Card, { id: "chain-paper" },
+    h(CardHeader, null, h(CardTitle, null, "Multi-chain paper desk"),
+      h(CardDescription, null, "Separate $100 books · Indexed pool quotes · 1% modeled cost per side")),
+    h(CardContent, null,
+      h("div", { className: "filters", "aria-label": "Paper network" },
+        chains.map(([id, name]) => h(Button, { key: id, type: "button",
+          className: network === id ? "selected" : "", "aria-pressed": network === id,
+          onClick: () => setNetwork(id) }, name))),
+      book ? h("p", null, "Cash " + money(book.cash) +
+        (delayed ? " · Feed delayed" : " · Last scan " + time(book.observed_at) + " WAT")) :
+        h("p", { className: "empty", role: "status" }, "Waiting for the first pool scan."),
+      position && h("p", null, "Open paper position · ", poolLink(position), " · Last mark ", price(position.mark),
+        delayed || now - position.marked_at > 300 ? " (stale)" : ""),
+      Boolean(book?.rows?.length) && h(Table, null,
+        h(TableHeader, null, h(TableRow, null, ["Pool", "Price", "Liquidity", "Status"].map(
+          title => h(TableHead, { key: title }, title)))),
+        h(TableBody, null, book.rows.slice(0, 12).map((row, index) => h(TableRow, { key: row.pool + ":" + index },
+          h(TableCell, null, poolLink(row)), h(TableCell, null, price(row.price)),
+          h(TableCell, null, money(row.liquidity)), h(TableCell, null, row.status))))),
+      h("h3", null, "Paper fills"),
+      book?.events?.length ? h(Table, null,
+        h(TableHeader, null, h(TableRow, null, ["Time (WAT)", "Side", "Pool", "Amount", "Reason"].map(
+          title => h(TableHead, { key: title }, title)))),
+        h(TableBody, null, book.events.slice(-12).reverse().map((row, index) => h(TableRow, { key: row.at + ":" + index },
+          h(TableCell, null, time(row.at)), h(TableCell, null, row.side), h(TableCell, null, poolLink(row)),
+          h(TableCell, null, money(row.usd)), h(TableCell, null, row.reason)))))
+        : h("p", { className: "empty" }, "No simulated fills yet.")));
+}
+
 function ScreeningHistory({ rows }) {
   const [limit, setLimit] = useState(8);
   return h(Card, { id: "screening-history" },
@@ -746,7 +786,7 @@ function App({ onSignOut }) {
       h("a", { className: "brand", href: "#dashboard" }, h("span", { className: "brand-icon" }, h(Icon, { name: "logo", size: 22 })),
         h("div", null, "Overnight Desk", h("small", null, "Solana paper desk"))),
       h(NavigationMenu, { "aria-label": "Dashboard sections" },
-        [["dashboard", "Overview", "grid"], ["openui", "OpenUI", "wave"], ["workers", "Bots", "radar"], ["trading-chart", "Trading chart", "activity"], ["coin-feed", "Coin feed", "radar"], ["decisions", "Decisions", "activity"]]
+        [["dashboard", "Overview", "grid"], ["openui", "OpenUI", "wave"], ["workers", "Bots", "radar"], ["trading-chart", "Trading chart", "activity"], ["coin-feed", "Coin feed", "radar"], ["chain-paper", "Chain paper", "activity"], ["decisions", "Decisions", "activity"]]
           .map(([id, label, icon]) => h("a", { key: id, href: "#" + id, "aria-current": section === id ? "location" : undefined },
             h(Icon, { name: icon }), label))),
       h("div", { className: "sidebar-foot" }, h(Marker),
@@ -781,6 +821,7 @@ function App({ onSignOut }) {
       h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
         events: (info.chart_events || []).filter((event) => event.mint === mint) }),
       h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }),
+      h(ChainPaper, { books: info.evm_paper || {}, now: info.now }),
       h(ScreeningHistory, { rows: info.screening_history || [] }),
       h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" }, h(Decisions, { events: info.events }))));
 }

@@ -869,6 +869,49 @@ function initialTheme() {
   } catch { return "dark"; }
 }
 
+function PaperRisk({ network, label, settings, update }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const solana = network === "solana";
+  const fields = [
+    ["size_pct", "Position size (% of available cash)", 0.01, 100, solana ? "Strategy sizing" : "$5 per entry"],
+    ["liquidity_usd", "Liquidity floor (USD)", 0, 1000000000, "20000"],
+    ["take_profit_pct", "Take profit (%)", 0.01, 10000, solana ? "Strategy target" : "25"],
+  ];
+
+  async function submit(values) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await apiFetch("/api/paper-risk", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ network, settings: values }) });
+      if (!response.ok) throw new Error("Could not save risk settings.");
+      update(network, values);
+      setMessage(Object.keys(values).length ? "Paper risk saved." : "Default paper risk restored.");
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  }
+
+  return h("details", { className: "paper-risk card" },
+    h("summary", null, "Paper risk · " + label),
+    h("form", { key: JSON.stringify(settings), onSubmit: (event) => {
+      event.preventDefault();
+      const input = new FormData(event.currentTarget);
+      const values = Object.fromEntries(fields.flatMap(([name]) =>
+        input.get(name) === "" ? [] : [[name, Number(input.get(name))]]));
+      submit(values);
+    } },
+      h("p", null, "Changes apply to new candidates. Leave a field blank to use its default."),
+      solana && h("p", null, "Solana strategy caps and partial exits still apply. Setting a liquidity floor also adds an exit threshold."),
+      h("fieldset", { className: "risk-fields", disabled: busy }, fields.map(([name, caption, min, max, placeholder]) =>
+        h(Label, { key: name }, caption, h(Input, { type: "number", name, min, max, step: "any",
+          defaultValue: settings[name] ?? "", placeholder })))),
+      h("div", { className: "risk-actions" },
+        h(Button, { type: "submit", disabled: busy, className: "risk-save" }, busy ? "Saving…" : "Save settings"),
+        h(Button, { type: "button", disabled: busy, onClick: () => submit({}) }, "Reset to defaults"),
+        message && h("span", { role: "status" }, message))));
+}
+
 function App({ onSignOut }) {
   const [preference, setPreference] = useState(initialTheme);
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
@@ -970,6 +1013,8 @@ function App({ onSignOut }) {
         h("div", { className: "network-switcher", role: "group", "aria-label": "Network" },
           NETWORKS.map(([id, label]) => h(Button, { key: id, type: "button", "aria-pressed": network === id,
             onClick: () => selectNetwork(id) }, label))),
+        info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {},
+          update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }),
         solana ? h("section", { className: "chart-grid", "aria-label": "Equity and market signals" },
           h(EquityChart, { points: info.points, starting: data ? info.starting_cash : null }),
           h(Market, { data: info })) :

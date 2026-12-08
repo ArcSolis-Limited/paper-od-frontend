@@ -872,6 +872,7 @@ function initialTheme() {
 function PaperRisk({ network, label, settings, update }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [revision, setRevision] = useState(0);
   const solana = network === "solana";
   const fields = [
     ["size_pct", "Position size (% of available cash)", 0.01, 100, solana ? "Strategy sizing" : "$5 per entry"],
@@ -887,6 +888,7 @@ function PaperRisk({ network, label, settings, update }) {
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ network, settings: values }) });
       if (!response.ok) throw new Error("Could not save risk settings.");
       update(network, values);
+      setRevision(value => value + 1);
       setMessage(Object.keys(values).length ? "Paper risk saved." : "Default paper risk restored.");
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
@@ -894,7 +896,7 @@ function PaperRisk({ network, label, settings, update }) {
 
   return h("details", { className: "paper-risk card" },
     h("summary", null, "Paper risk · " + label),
-    h("form", { key: JSON.stringify(settings), onSubmit: (event) => {
+    h("form", { key: revision + ":" + JSON.stringify(settings), onSubmit: (event) => {
       event.preventDefault();
       const input = new FormData(event.currentTarget);
       const values = Object.fromEntries(fields.flatMap(([name]) =>

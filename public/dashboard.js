@@ -314,6 +314,48 @@ function PushPreferences() {
     message && h(Toast, { className: "alert-toast", role: "status" }, message));
 }
 
+const NOTICE_PREFS_KEY = "overnight-notification-preferences-v1";
+const NOTICE_HISTORY_KEY = "overnight-notification-history-v1";
+const DEFAULT_NOTICE_PREFS = { wallet: true, live: true, watchlist: false, bot: false };
+function readNoticePrefs() {
+  try { return { ...DEFAULT_NOTICE_PREFS, ...JSON.parse(localStorage.getItem(NOTICE_PREFS_KEY) || "{}") }; }
+  catch { return DEFAULT_NOTICE_PREFS; }
+}
+function readNoticeHistory() {
+  try { const value = JSON.parse(localStorage.getItem(NOTICE_HISTORY_KEY) || "[]"); return Array.isArray(value) ? value.slice(0, 50) : []; }
+  catch { return []; }
+}
+function NotificationCenter({ prefs, setPrefs, toasts, setToasts, history }) {
+  const [opened, setOpened] = useState(false);
+  const dismiss = id => setToasts(previous => previous.filter(row => row.id !== id));
+  const togglePref = key => setPrefs(previous => {
+    const next = { ...previous, [key]: !previous[key] };
+    try { localStorage.setItem(NOTICE_PREFS_KEY, JSON.stringify(next)); } catch { /* Optional persistence. */ }
+    return next;
+  });
+  return h(React.Fragment, null,
+    h("div", { className: "notification-control" },
+      h(Button, { type: "button", className: "icon-button", "aria-label": "Notifications and preferences",
+        "aria-expanded": opened, onClick: () => setOpened(value => !value), title: "Notification preferences and history" },
+        h(Icon, { name: "bell", size: 17 }), history.length > 0 && h("span", { className: "notification-count" }, Math.min(history.length, 99))),
+      opened && h("section", { className: "notification-popover", "aria-label": "Notification preferences" },
+        h("div", { className: "notification-popover-head" }, h("strong", null, "Notifications"),
+          h(Button, { type: "button", onClick: () => setOpened(false), "aria-label": "Close notifications" }, "Close")),
+        h("div", { className: "notification-switches" }, [
+          ["wallet", "Wallet activity"], ["live", "Live data"], ["watchlist", "Watchlist alerts"], ["bot", "Bot alerts"],
+        ].map(([key, label]) => h("label", { key }, h("span", null, label),
+          h("input", { type: "checkbox", checked: prefs[key], onChange: () => togglePref(key) })))),
+        h("div", { className: "notification-history" }, h("strong", null, "History"),
+          history.length ? history.slice(0, 12).map(item => h("div", { className: "notification-history-item", key: item.id },
+            h("span", null, item.message), h("small", null, new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })))) :
+            h("p", { className: "empty" }, "Transaction outcomes and bot alerts will appear here.")))),
+    h("div", { className: "toast-stack", "aria-live": "polite", "aria-relevant": "additions text" }, toasts.map(item =>
+      h("div", { className: "desk-notice " + item.kind, role: item.kind === "error" ? "alert" : "status", key: item.id },
+        h("span", null, item.message), item.action && h("a", { href: item.action.href, target: item.action.external ? "_blank" : undefined,
+          rel: item.action.external ? "noopener noreferrer" : undefined }, item.action.label),
+        h(Button, { type: "button", onClick: () => dismiss(item.id), "aria-label": "Dismiss notification" }, "×")))));
+}
+
 const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB Chain"], ["eth", "Ethereum"],
   ["robinhood", "Robinhood Chain"], ["elysium", "Elysium"]];
 const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", eth: "https://etherscan.io",
@@ -630,7 +672,7 @@ function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
           detail.trades_stale ? "Pool trades are temporarily unavailable." : "No recent swaps reported for this pool."));
 }
 
-function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel }) {
+function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel, notify }) {
   const [requestedScale, setRequestedScale] = useState("price");
   const [height, setHeight] = useState(() => {
     try {
@@ -662,7 +704,8 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
             (open.includes(r.id) ? " · Paper position open" : "")))),
         h("div", { className: "chart-intervals", "aria-label": "Candle interval" },
           [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
-            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m")))),
+            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
+        h(Button, { type: "button", onClick: () => { setHeight(CHART_DEFAULT); notify("success", "Chart pane size restored."); } }, "Reset pane size")),
       h("div", { className: "chart-summary" },
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open"),
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
@@ -871,7 +914,7 @@ function initialTheme() {
   } catch { return "dark"; }
 }
 
-function PaperRisk({ network, label, settings, update }) {
+function PaperRisk({ network, label, settings, update, notify }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -892,7 +935,8 @@ function PaperRisk({ network, label, settings, update }) {
       update(network, values);
       setRevision(value => value + 1);
       setMessage(Object.keys(values).length ? "Paper risk saved." : "Default paper risk restored.");
-    } catch (error) { setMessage(error.message); }
+      notify("success", Object.keys(values).length ? "Paper risk settings saved." : "Default settings restored.");
+    } catch (error) { setMessage(error.message); notify("error", error.message, { persistent: true }); }
     finally { setBusy(false); }
   }
 
@@ -947,6 +991,78 @@ function App({ onSignOut }) {
   }, [theme, preference]);
   const [data, setData] = useState(null);
   const [failure, setFailure] = useState(false);
+  const [noticePrefs, setNoticePrefs] = useState(readNoticePrefs);
+  const [notices, setNotices] = useState([]);
+  const [noticeHistory, setNoticeHistory] = useState(readNoticeHistory);
+  const outageRef = useRef({ dashboard: false, chart: false });
+  const botAttentionRef = useRef(false);
+  const walletStateRef = useRef({ accounts: [], chain: "" });
+  const notify = (kind, message, options = {}) => {
+    const id = options.id || crypto.randomUUID();
+    const item = { id, kind, message, action: options.action || null, persistent: Boolean(options.persistent), createdAt: Date.now() };
+    setNotices(previous => [item, ...previous.filter(row => row.id !== id)].slice(0, 5));
+    if (options.history) setNoticeHistory(previous => {
+      const next = [{ ...item }, ...previous.filter(row => row.id !== id)].slice(0, 50);
+      try { localStorage.setItem(NOTICE_HISTORY_KEY, JSON.stringify(next)); } catch { /* Optional persistence. */ }
+      return next;
+    });
+    if (!item.persistent) window.setTimeout(() => setNotices(previous => previous.filter(row => row.id !== id)), 5000);
+    return id;
+  };
+  useEffect(() => {
+    try { localStorage.setItem(NOTICE_PREFS_KEY, JSON.stringify(noticePrefs)); } catch { /* Optional persistence. */ }
+  }, [noticePrefs]);
+  useEffect(() => {
+    const provider = window.ethereum;
+    if (!provider?.on || !noticePrefs.wallet) return;
+    let active = true;
+    provider.request?.({ method: "eth_accounts" }).then(accounts => {
+      if (active) walletStateRef.current.accounts = accounts || [];
+    }).catch(() => {});
+    provider.request?.({ method: "eth_chainId" }).then(chain => {
+      if (active) walletStateRef.current.chain = chain;
+    }).catch(() => {});
+    const accountsChanged = accounts => {
+      const previous = walletStateRef.current.accounts;
+      walletStateRef.current.accounts = accounts || [];
+      if (!previous.length && accounts?.length) {
+        provider.request?.({ method: "eth_chainId" }).then(chain => notify("success", "Wallet connected to " +
+          (chain === "0x1" ? "Ethereum" : chain === "0x2105" ? "Base" : "your network"))).catch(() => notify("success", "Wallet connected"));
+      }
+      if (previous.length && !accounts?.length) notify("neutral", "Wallet disconnected.");
+    };
+    const chainChanged = chain => {
+      const previous = walletStateRef.current.chain;
+      walletStateRef.current.chain = chain;
+      if (previous && previous !== chain) notify("success", "Wallet connected to " +
+        (chain === "0x1" ? "Ethereum" : chain === "0x2105" ? "Base" : "the selected network"));
+    };
+    provider.on("accountsChanged", accountsChanged);
+    provider.on("chainChanged", chainChanged);
+    const walletEvent = event => {
+      const detail = event.detail || {};
+      if (detail.type === "switch-failed") notify("error", "Network switch failed. Open your wallet and retry the switch.", { persistent: true });
+      else if (detail.type === "signature-declined") notify("neutral", "Signature declined. Transfer canceled.");
+      else if (detail.type === "transaction") {
+        const hash = detail.hash;
+        const explorer = detail.explorer || "https://etherscan.io/tx/";
+        const href = hash ? explorer + encodeURIComponent(hash) : null;
+        const id = "tx:" + (hash || detail.id || crypto.randomUUID());
+        if (detail.status === "submitted") notify("pending", "Transfer submitted. Waiting for confirmation.",
+          { id, persistent: true, action: href && { href, external: true, label: "View transaction" } });
+        if (["confirmed", "failed"].includes(detail.status)) notify(detail.status === "confirmed" ? "success" : "error",
+          detail.status === "confirmed" ? "Transfer confirmed." : "Transfer failed.",
+          { id, history: true, persistent: detail.status === "failed", action: href && { href, external: true, label: "View transaction" } });
+      }
+    };
+    window.addEventListener("desk:wallet", walletEvent);
+    return () => {
+      active = false;
+      provider.removeListener?.("accountsChanged", accountsChanged);
+      provider.removeListener?.("chainChanged", chainChanged);
+      window.removeEventListener("desk:wallet", walletEvent);
+    };
+  }, [noticePrefs.wallet]);
   const [exitBusy, setExitBusy] = useState(false);
   const [exitMessage, setExitMessage] = useState("");
   useEffect(() => {
@@ -991,6 +1107,58 @@ function App({ onSignOut }) {
   const feedBadge = failure ? "Reconnecting" : feedReady ? "Feed live" : "Feed waiting";
   const footerValue = solana ? money(info.balance?.equity_usd ?? info.starting_cash) : money(book?.cash);
   const footerStatus = networkLabel + " · " + feedBadge;
+  useEffect(() => {
+    if (!noticePrefs.live) {
+      outageRef.current.dashboard = false;
+      outageRef.current.chart = false;
+      setNotices(previous => previous.filter(item => !["outage:dashboard", "outage:chart"].includes(item.id)));
+      return;
+    }
+    const disconnected = Boolean(data) && (failure || !feedReady);
+    if (disconnected && !outageRef.current.dashboard) {
+      outageRef.current.dashboard = true;
+      notify("error", "Live data interrupted. Reconnecting…", { id: "outage:dashboard", persistent: true });
+    } else if (!disconnected && outageRef.current.dashboard) {
+      outageRef.current.dashboard = false;
+      notify("success", "Live data restored", { id: "outage:dashboard" });
+    }
+    const chartDown = Boolean(chart?.stale);
+    if (chartDown && !outageRef.current.chart) {
+      outageRef.current.chart = true;
+      notify("error", "Chart data interrupted. Reconnecting…", { id: "outage:chart", persistent: true });
+    } else if (!chartDown && outageRef.current.chart) {
+      outageRef.current.chart = false;
+      notify("success", "Live data restored", { id: "outage:chart" });
+    }
+  }, [data, failure, feedReady, chart?.stale, noticePrefs.live]);
+  useEffect(() => {
+    if (!noticePrefs.bot) {
+      botAttentionRef.current = false;
+      setNotices(previous => previous.filter(item => item.id !== "bot:attention"));
+      return;
+    }
+    const workers = data?.workers || {};
+    const attention = Boolean(data && (workers.desk === "Error" || workers.scanner === "Error" ||
+      /trading paused|permission expired/i.test(String(data.readiness || ""))));
+    if (attention && !botAttentionRef.current) notify("error",
+      /permission expired/i.test(String(data?.readiness || "")) ? "Trading paused. Session permission expired." : "Trading paused. Bot needs attention.",
+      { id: "bot:attention", persistent: true, history: true, action: { href: "#workers", label: "Open bot" } });
+    if (!attention && botAttentionRef.current) setNotices(previous => previous.filter(item => item.id !== "bot:attention"));
+    botAttentionRef.current = attention;
+  }, [data, noticePrefs.bot]);
+  useEffect(() => {
+    const crossed = event => {
+      if (!noticePrefs.watchlist) return;
+      const detail = event.detail || {};
+      if (!detail.crossed) return;
+      notify("success", "A watched pool crossed your liquidity threshold", {
+        id: "watch:" + (detail.pool || crypto.randomUUID()),
+        action: detail.href ? { href: detail.href, external: true, label: "Open pool" } : null,
+      });
+    };
+    window.addEventListener("desk:watch-pool", crossed);
+    return () => window.removeEventListener("desk:watch-pool", crossed);
+  }, [noticePrefs.watchlist]);
   async function exitPosition(networkId, openPosition) {
     if (!window.confirm(`Close the ${openPosition.name} paper position at its last observed mark (${price(openPosition.mark)})?`)) return;
     setExitBusy(true); setExitMessage("");
@@ -1026,7 +1194,7 @@ function App({ onSignOut }) {
         h(Menubar, { className: "header-badges", role: "group", "aria-label": "Desk controls" },
           h(Status, { status: failure ? "offline" : feedReady ? "online" : "maintenance" }, feedBadge),
           h(ThemeSwitcher, { value: preference, onChange: setPreference }),
-          h(PushPreferences),
+          h(NotificationCenter, { prefs: noticePrefs, setPrefs: setNoticePrefs, toasts: notices, setToasts: setNotices, history: noticeHistory }),
           h(Button, { type: "button", onClick: onSignOut }, "Sign out"))),
       exitMessage && h(Toast, { role: "status" }, exitMessage),
       !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
@@ -1036,7 +1204,7 @@ function App({ onSignOut }) {
         h("div", { className: "network-switcher", role: "group", "aria-label": "Network" },
           NETWORKS.map(([id, label]) => h(Button, { key: id, type: "button", "aria-pressed": network === id,
             onClick: () => selectNetwork(id) }, label))),
-        info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {},
+        info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
           update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }),
         solana ? h("section", { className: "chart-grid", "aria-label": "Equity and market signals" },
           h(EquityChart, { points: info.points, starting: data ? info.starting_cash : null }),
@@ -1049,7 +1217,7 @@ function App({ onSignOut }) {
         solana ? h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }) :
           h(ChainPools, { network, book, now: info.now, choose, onExit: exitPosition, exiting: exitBusy }),
         h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
-          events, network, networkLabel }),
+          events, network, networkLabel, notify }),
         solana && h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
         solana && h(ScreeningHistory, { rows: info.screening_history || [] }),
         h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" },

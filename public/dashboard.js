@@ -320,7 +320,7 @@ const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", 
   bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com" };
 const poolURL = (network, pool) => "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(pool);
 
-function ChainPools({ network, book, now, choose }) {
+function ChainPools({ network, book, now, choose, onExit, exiting }) {
   const position = book?.position;
   const delayed = !book?.source_ok || now - book.observed_at > 300;
   return h(Card, { className: "feed-card" },
@@ -329,7 +329,9 @@ function ChainPools({ network, book, now, choose }) {
       h(Badge, { variant: position ? "positive" : "secondary" }, position ? "Position open" : "1% modeled cost per side")),
     h(CardContent, null,
       position && h("p", null, "Open paper position · ", h("a", { href: "#trading-chart", onClick: () => choose(position.pool) },
-        position.name), " · Last mark ", price(position.mark), delayed || now - position.marked_at > 300 ? " (stale)" : ""),
+        position.name), " · Last mark ", price(position.mark), delayed || now - position.marked_at > 300 ? " (stale)" : "",
+        h(Button, { type: "button", variant: "outline", className: "manual-exit", disabled: exiting,
+          onClick: () => onExit(network, position) }, exiting ? "Exiting…" : "Exit paper position")),
       book?.rows?.length ? h(Table, null,
         h(TableHeader, null, h(TableRow, null, ["Pool", "Price", "Liquidity", "Status"].map(
           title => h(TableHead, { key: title }, title)))),
@@ -945,6 +947,8 @@ function App({ onSignOut }) {
   }, [theme, preference]);
   const [data, setData] = useState(null);
   const [failure, setFailure] = useState(false);
+  const [exitBusy, setExitBusy] = useState(false);
+  const [exitMessage, setExitMessage] = useState("");
   useEffect(() => {
     let active = true;
     let timer;
@@ -985,6 +989,22 @@ function App({ onSignOut }) {
     (book?.events || []).filter(event => event.pool === pool).map(event => ({ ...event, action: event.side }));
   const feedReady = solana ? info.connected : book?.source_ok && info.now - book.observed_at <= 300;
   const feedBadge = failure ? "Reconnecting" : feedReady ? "Feed live" : "Feed waiting";
+  const footerValue = solana ? money(info.balance?.equity_usd ?? info.starting_cash) : money(book?.cash);
+  const footerStatus = networkLabel + " · " + feedBadge;
+  async function exitPosition(networkId, openPosition) {
+    if (!window.confirm(`Close the ${openPosition.name} paper position at its last observed mark (${price(openPosition.mark)})?`)) return;
+    setExitBusy(true); setExitMessage("");
+    try {
+      const response = await apiFetch("/api/paper-position/exit", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ network: networkId, confirm: true }) });
+      if (!response.ok) throw new Error("The paper position could not be closed. Refresh and try again.");
+      setExitMessage("Paper position closed at its last observed mark.");
+      const refreshed = await apiFetch("/api/dashboard", { cache: "no-store" });
+      if (refreshed.ok) setData(await refreshed.json());
+    } catch (error) { setExitMessage(error.message || "The paper position could not be closed."); }
+    finally { setExitBusy(false); }
+  }
   return h("div", { className: "desk-shell" },
     h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
     h("aside", { className: "sidebar" },
@@ -1008,6 +1028,7 @@ function App({ onSignOut }) {
           h(ThemeSwitcher, { value: preference, onChange: setPreference }),
           h(PushPreferences),
           h(Button, { type: "button", onClick: onSignOut }, "Sign out"))),
+      exitMessage && h(Toast, { role: "status" }, exitMessage),
       !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
       failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
       h("section", { id: "coin-feed", className: "market-workspace", "aria-label": "Markets" },
@@ -1026,13 +1047,20 @@ function App({ onSignOut }) {
               detail: book?.observed_at ? "Last scan " + time(book.observed_at) + " WAT" : "Waiting for scan", icon: "radar" }),
             h(Metric, { label: "Position", value: position ? "Open" : "Flat", detail: position?.name || "No open position", icon: "activity" })),
         solana ? h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }) :
-          h(ChainPools, { network, book, now: info.now, choose }),
+          h(ChainPools, { network, book, now: info.now, choose, onExit: exitPosition, exiting: exitBusy }),
         h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
           events, network, networkLabel }),
         solana && h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
         solana && h(ScreeningHistory, { rows: info.screening_history || [] }),
         h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" },
           solana ? h(Decisions, { events: info.events }) : h(ChainFills, { network, events: book?.events || [] })))),
+    h("footer", { className: "desk-footer" },
+      h("div", { className: "desk-footer-inner" },
+        h("div", { className: "paper-balance", title: solana ? "Simulated Solana session equity" : "Simulated " + networkLabel + " cash" },
+          h("span", null, solana ? "Paper equity" : "Paper cash"), h("output", null, footerValue)),
+        h("div", { className: "footer-health" },
+          position && h("span", { className: "footer-position" }, position.name + " · Position open"),
+          h("span", { className: "pill " + (feedReady && !failure ? "good" : "") , role: "status" }, footerStatus)))),
     h(DeskChat));
 
 }

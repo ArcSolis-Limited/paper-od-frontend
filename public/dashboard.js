@@ -360,37 +360,53 @@ function readNoticeHistory() {
   try { const value = JSON.parse(localStorage.getItem(NOTICE_HISTORY_KEY) || "[]"); return Array.isArray(value) ? value.slice(0, 50) : []; }
   catch { return []; }
 }
-function NotificationCenter({ prefs, setPrefs, toasts, setToasts, history }) {
+function ToastStack({ notices, setNotices, exitMessage, failure, onDismissExit }) {
+  const dismiss = id => setNotices(previous => previous.filter(row => row.id !== id));
+  return h("div", { className: "toast-stack", "aria-live": "polite", "aria-relevant": "additions text" },
+    notices.map(item => h("div", { className: "desk-notice " + item.kind, role: item.kind === "error" ? "alert" : "status", key: item.id },
+      h("span", null, item.message),
+      item.action && h("a", { href: item.action.href, target: item.action.external ? "_blank" : undefined,
+        rel: item.action.external ? "noopener noreferrer" : undefined }, item.action.label),
+      h(Button, { type: "button", onClick: () => dismiss(item.id), "aria-label": "Dismiss notification" }, "×"))),
+    exitMessage ? h("div", { className: "desk-notice neutral", role: "status" },
+      h("span", null, exitMessage),
+      h(Button, { type: "button", onClick: onDismissExit, "aria-label": "Dismiss message" }, "×")) : null,
+    failure ? h("div", { className: "desk-notice error", role: "status" },
+      h("span", null, "The desk is reconnecting. Readings may be stale.")) : null);
+}
+
+function NotificationCenter({ prefs, setPrefs, history }) {
   const [opened, setOpened] = useState(false);
-  const dismiss = id => setToasts(previous => previous.filter(row => row.id !== id));
-  const togglePref = key => setPrefs(previous => {
-    const next = { ...previous, [key]: !previous[key] };
+  const togglePref = key => {
+    const next = { ...prefs, [key]: !prefs[key] };
     try { localStorage.setItem(NOTICE_PREFS_KEY, JSON.stringify(next)); } catch { /* Optional persistence. */ }
-    return next;
-  });
+    setPrefs(next);
+  };
   return h(React.Fragment, null,
     h("div", { className: "notification-control" },
       h(Button, { type: "button", className: "icon-button", "aria-label": "Notifications and preferences",
         "aria-expanded": opened, onClick: () => setOpened(value => !value), title: "Notification preferences and history" },
         h(Icon, { name: "bell", size: 17 }), history.length > 0 && h("span", { className: "notification-count" }, Math.min(history.length, 99))),
       opened && h("section", { className: "notification-popover", "aria-label": "Notification preferences" },
-        h("div", { className: "notification-popover-head" }, h("strong", null, "Notifications"),
+        h("div", { className: "notification-popover-head" },
+          h("strong", null, "Notifications"),
           h(Button, { type: "button", onClick: () => setOpened(false), "aria-label": "Close notifications" }, "Close")),
-        h("div", { className: "notification-switches" }, [
-          ["wallet", "Wallet activity"], ["live", "Live data"], ["watchlist", "Watchlist alerts"], ["bot", "Bot alerts"],
-        ].map(([key, label]) => h("label", { key }, h("span", null, label),
-          h("input", { type: "checkbox", checked: prefs[key], onChange: () => togglePref(key) })))),
-        h("div", { className: "notification-history" }, h("strong", null, "History"),
-          history.length ? history.slice(0, 12).map(item => h("div", { className: "notification-history-item", key: item.id },
-            h("span", null, item.message), h("small", null, new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })))) :
-            h("p", { className: "empty" }, "Transaction outcomes and bot alerts will appear here.")))),
-    h("div", { className: "toast-stack", "aria-live": "polite", "aria-relevant": "additions text" }, toasts.map(item =>
-      h("div", { className: "desk-notice " + item.kind, role: item.kind === "error" ? "alert" : "status", key: item.id },
-        h("span", null, item.message), item.action && h("a", { href: item.action.href, target: item.action.external ? "_blank" : undefined,
-          rel: item.action.external ? "noopener noreferrer" : undefined }, item.action.label),
-        h(Button, { type: "button", onClick: () => dismiss(item.id), "aria-label": "Dismiss notification" }, "×")))));
+        h("div", { className: "notification-switches" },
+          [["wallet", "Wallet activity"], ["live", "Live data"], ["watchlist", "Watchlist alerts"], ["bot", "Bot alerts"]]
+            .map(([key, label]) => h("label", { key },
+              h("span", null, label),
+              h("input", { type: "checkbox", checked: prefs[key], onChange: () => togglePref(key) })))),
+        h("div", { className: "notification-history" },
+          h("strong", null, "History"),
+          history.length
+            ? history.slice(0, 12).map(item => h("div", { className: "notification-history-item", key: item.id },
+                h("span", null, item.message),
+                h("small", null, new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))))
+            : h("p", { className: "empty" }, "Transaction outcomes and bot alerts will appear here."))
+      )
+    )
+  );
 }
-
 const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB"], ["eth", "Ethereum"],
   ["robinhood", "Robinhood"], ["elysium", "Elysium"]];
 const CHAIN_IMAGES = {
@@ -1563,6 +1579,11 @@ function App({ onSignOut }) {
   const [exitBusy, setExitBusy] = useState(false);
   const [exitMessage, setExitMessage] = useState("");
   useEffect(() => {
+    if (!exitMessage) return;
+    const timer = setTimeout(() => setExitMessage(""), 6500);
+    return () => clearTimeout(timer);
+  }, [exitMessage]);
+  useEffect(() => {
     let active = true;
     let timer;
     const abort = new AbortController();
@@ -1688,12 +1709,10 @@ function App({ onSignOut }) {
         h(Menubar, { className: "header-badges header-badges--right", role: "group", "aria-label": "Desk controls" },
           h(Status, { status: failure ? "offline" : feedReady ? "online" : "maintenance" }, feedBadge),
           h(ThemeSwitcher, { value: preference, onChange: setPreference }),
-          h(NotificationCenter, { prefs: noticePrefs, setPrefs: setNoticePrefs, toasts: notices, setToasts: setNotices, history: noticeHistory }),
+          h(NotificationCenter, { prefs: noticePrefs, setPrefs: setNoticePrefs, history: noticeHistory }),
           h(Button, { type: "button", onClick: onSignOut }, "Sign out"))),
       h("main", { className: "workspace", id: "dashboard" },
-        exitMessage && h(Toast, { role: "status" }, exitMessage),
         !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
-        failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
         h("section", { id: "coin-feed", className: "market-workspace", "aria-label": "Markets" },
           h("span", { id: "chain-paper", "aria-hidden": true }),
           h("div", { className: "desk-layout" },
@@ -1704,6 +1723,7 @@ function App({ onSignOut }) {
               info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
                 update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }))),
           h(DeskFeed, { solana, info, book, coin, detail, chart, network, failure, onExit: exitPosition, exiting: exitBusy, choose }))),
+    h(ToastStack, { notices, setNotices, exitMessage, failure, onDismissExit: () => setExitMessage("") }),
     h(DeskChat));
 
 }

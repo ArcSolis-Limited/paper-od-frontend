@@ -859,6 +859,20 @@ body { background:var(--background); }
   }
   .header-stats { grid-column:1; grid-row:3; }
 }
+/* The chart header is a fixed 25px vertical strip, even when its content is narrow. */
+.trading-panel > .card-header,
+.trading-panel .card-header {
+  height:25px !important;
+  min-height:25px !important;
+  max-height:25px !important;
+  padding:0 12px !important;
+  overflow:hidden !important;
+}
+.trading-panel .card-header .card-description {
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
 
 @media(max-width:825px) {
   .desk-shell { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
@@ -1075,4 +1089,18 @@ body { background:var(--background); }
     padding-left:0;
   }
   .header-stats { grid-column:1; grid-row:3; }
+}
+/* The chart header is a fixed 25px vertical strip, even when its content is narrow. */
+.trading-panel > .card-header,
+.trading-panel .card-header {
+  height:25px !important;
+  min-height:25px !important;
+  max-height:25px !important;
+  padding:0 12px !important;
+  overflow:hidden !important;
+}
+.trading-panel .card-header .card-description {
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }

@@ -892,7 +892,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
             }, h("span", { className: "chart-symbol-name" }, row.symbol || row.name || shorten(row.mint || row.pool)),
               h("small", null, row.name || row.symbol || shorten(row.mint || row.pool)))),
             !filteredSymbols.length && h("p", { className: "empty" }, "No symbols match that search."),
-            h("button", { type: "button", className: "button chart-popover-close", onClick: () => setSymbolOpen(false) }, "Close")),
+            h("button", { type: "button", className: "button chart-popover-close", onClick: () => setSymbolOpen(false) }, "Close"))),
         h("div", { className: "chart-intervals", role: "group", "aria-label": "Candle interval" },
           [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
             onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
@@ -982,7 +982,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
                 h("td", null, price(candle[3])), h("td", null, price(candle[4])),
                 h("td", null, candle[5].toLocaleString())))))),
         hasCandles && h("p", { className: "kline-note", role: "note" },
-          "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features."))));
+          "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features.")));
   }
 
 function MarketActivity({ coin, detail, trades, fomoUrl, network }) {

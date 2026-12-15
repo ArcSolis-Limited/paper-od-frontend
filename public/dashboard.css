@@ -333,7 +333,28 @@ nav svg { color:#d591f5 }
 .chart-toolbar select { color:inherit; background:#252641; border:1px solid var(--border);
   border-radius:7px; padding:8px; max-width:100% }
 .chart-intervals .button[aria-pressed="true"] { background:#493769; color:#f3ddff }
-.chart-toolbar--main { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:6px 0 4px; }
+.chart-toolbar--main { display:flex; flex-wrap:nowrap; align-items:center; gap:4px; width:100%; height:22px; min-height:22px; padding:0; overflow:visible; }
+.chart-toolbar--main > * { flex:0 0 auto; }
+.chart-toolbar--main .chart-symbol-button { height:22px; max-width:210px; padding:0 6px; font-size:11px; }
+.chart-toolbar--main .chart-intervals .button { min-height:22px; padding:0 7px; font-size:11px; }
+.chart-toolbar--main .chart-scale,
+.chart-toolbar--main .chart-marker-label,
+.chart-toolbar--main .chart-type-label { height:22px; font-size:10px; }
+.chart-toolbar--main .chart-scale .button,
+.chart-toolbar--main .chart-toolbar-actions .button { min-height:22px; padding:0 7px; font-size:11px; }
+.chart-toolbar--main .chart-type-label select,
+.chart-toolbar--main .chart-marker-label select { height:22px; padding:0 5px; font-size:11px; }
+.chart-toolbar--main .chart-toolbar-actions { gap:3px; margin-left:auto; }
+.chart-toolbar--main .chart-drawing-actions,
+.chart-toolbar--main .chart-popover { top:calc(100% + 2px); }
+@media (max-width: 1200px) {
+  .chart-toolbar--main { gap:3px; }
+  .chart-toolbar--main .chart-marker-label { display:none; }
+  .chart-toolbar--main .chart-symbol-button { max-width:170px; }
+  .chart-toolbar--main .chart-intervals .button,
+  .chart-toolbar--main .chart-scale .button,
+  .chart-toolbar--main .chart-toolbar-actions .button { padding:0 5px; font-size:10px; }
+}
 .chart-symbol-menu { position:relative; min-width:0; }
 .chart-symbol-button { display:inline-flex; align-items:center; gap:5px; height:30px; max-width:250px; padding:0 8px; border:1px solid var(--border); border-radius:7px; background:var(--card); color:var(--foreground); font-size:12px; cursor:pointer; }
 .chart-symbol-button span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -730,3 +751,23 @@ body { background:var(--background); }
 .risk-fields input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .risk-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; font-size:12px; }
 .risk-actions .risk-save { border:1px solid var(--accent); color:var(--foreground); }
+
+@media (max-width: 1200px) {
+  .chart-toolbar--main { gap:3px; }
+  .chart-toolbar--main .chart-marker-label { display:none !important; }
+  .chart-toolbar--main .chart-symbol-button { max-width:170px; }
+  .chart-toolbar--main .chart-intervals .button,
+  .chart-toolbar--main .chart-scale .button,
+  .chart-toolbar--main .chart-toolbar-actions .button { padding:0 5px; font-size:10px; }
+}
+
+@media (max-width: 1200px) {
+  .chart-toolbar--main .chart-toolbar-actions .button { padding:0 4px; font-size:9px; }
+  .chart-toolbar--main .chart-type-label { gap:3px; }
+  .chart-toolbar--main .chart-type-label select { padding:0 4px; font-size:10px; }
+}
+
+@media (max-width: 600px) {
+  .chart-toolbar--main { overflow-x:auto; overflow-y:visible; scrollbar-width:none; padding-bottom:2px; }
+  .chart-toolbar--main::-webkit-scrollbar { display:none; }
+}

@@ -1007,6 +1007,20 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
 
 const OPENUI_STORAGE = "overnight-openui-dashboards-v1";
 
+function loadOpenUI() {
+  if (window.__OpenUI) return Promise.resolve();
+  if (loadOpenUI.promise) return loadOpenUI.promise;
+  loadOpenUI.promise = new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "/vendor/openui-bundle.min.js";
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => { loadOpenUI.promise = null; resolve(); };
+    document.head.appendChild(script);
+  });
+  return loadOpenUI.promise;
+}
+
 function savedOpenUIDashboards() {
   try {
     const value = JSON.parse(localStorage.getItem(OPENUI_STORAGE) || "[]");
@@ -1017,7 +1031,14 @@ function savedOpenUIDashboards() {
 function OpenUIResult({ response, streaming, onAction }) {
   const host = useRef(null);
   const root = useRef(null);
-  const openui = window.__OpenUI;
+  const [openuiReady, setOpenuiReady] = useState(Boolean(window.__OpenUI));
+  useEffect(() => {
+    if (window.__OpenUI) { setOpenuiReady(true); return; }
+    let active = true;
+    loadOpenUI().then(() => { if (active) setOpenuiReady(true); });
+    return () => { active = false; };
+  }, []);
+  const openui = openuiReady ? window.__OpenUI : null;
   useEffect(() => {
     if (!host.current || !openui) return;
     root.current = openui.createRoot(host.current);

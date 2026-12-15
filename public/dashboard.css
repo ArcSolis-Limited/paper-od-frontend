@@ -776,3 +776,7 @@ body { background:var(--background); }
   .chart-toolbar--main .chart-toolbar-actions { gap:2px; }
   .chart-toolbar--main .chart-toolbar-actions .button { padding:0 3px; }
 }
+
+@media (max-width: 1100px) {
+  .chart-toolbar--main .chart-toolbar-actions .button { padding:0 2px; }
+}

@@ -30,6 +30,12 @@ const icons = {
   shield: "M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10z M9 12l2 2 4-4",
   wallet: "M20 8H4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14H4V8 M16 14h4",
   wave: "M4 17a4 4 0 0 1 4 4 M4 11a10 10 0 0 1 10 10 M4 5a16 16 0 0 1 16 16",
+  solana: "M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4",
+  base: "M12 2l8 5-8 13L4 7z",
+  bsc: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 7c2 0 3 1.3 3 3s-1 3-3 3-3-1.3-3-3 1-3 3-3Z",
+  eth: "M12 2l7 10-7 12-7-12z",
+  robinhood: "M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z",
+  elysium: "M12 3v18M4 7l16 10M20 7L4 17",
 };
 const Icon = ({ name, size = 18 }) => h("svg", { width: size, height: size, viewBox: "0 0 24 24",
   fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round", strokeLinecap: "round",
@@ -56,6 +62,22 @@ function Metric({ label, value, detail, icon, variant }) {
   return h(Card, { className: "metric " + (variant || "") },
     h("div", { className: "metric-top" }, h("span", null, label), h(Icon, { name: icon })),
     h("strong", { className: "metric-value" }, value), h("p", null, detail));
+}
+
+function HeaderStat({ label, value, detail, icon }) {
+  return h("div", { className: "header-stat" },
+    h("div", { className: "header-stat-top" }, h("span", null, label), h(Icon, { name: icon, size: 13 })),
+    h("strong", { className: "header-stat-value" }, value),
+    h("span", { className: "header-stat-detail" }, detail));
+}
+
+function ChainSwitcher({ network, select }) {
+  return h("div", { className: "chain-switcher", role: "group", "aria-label": "Chain" },
+    NETWORKS.map(([id, label]) => h("button", {
+      key: id, type: "button", className: "chain-button",
+      "aria-pressed": network === id, title: label, "aria-label": label,
+      onClick: () => select(id),
+    }, h(Icon, { name: id, size: 15 }), h("span", { className: "chain-label" }, label))));
 }
 
 function EquityChart({ points, starting }) {
@@ -609,7 +631,7 @@ const klineIndicatorOptions = (library) => {
   ]);
 };
 
-function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage, requestedScale, setRequestedScale }) {
+function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage, requestedScale, setRequestedScale, rows, choose, setInterval, selectedId }) {
   const drag = useRef(null);
   const host = useRef(null);
   const instance = useRef(null);
@@ -623,6 +645,16 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
   const [indicatorIds, setIndicatorIds] = useState(["MA:overlay", "VOL:pane"]);
   const [drawingType, setDrawingType] = useState("segment");
   const [layoutMessage, setLayoutMessage] = useState("");
+  const [symbolOpen, setSymbolOpen] = useState(false);
+  const [symbolQuery, setSymbolQuery] = useState("");
+  const [indicatorOpen, setIndicatorOpen] = useState(false);
+  const [drawingOpen, setDrawingOpen] = useState(false);
+  const [chartType, setChartType] = useState("candle");
+  const symbolRows = rows || [];
+  const filteredSymbols = symbolRows.filter((row) => {
+    const text = symbolQuery.trim().toLowerCase();
+    return !text || [row.id, row.mint, row.pool, row.symbol, row.name].some((value) => String(value || "").toLowerCase().includes(text));
+  });
   const quote = detail?.quote || {};
   // The feed supplies a spot market cap. Apply its implied supply to historical price candles.
   const supply = quote.market_cap / quote.price;
@@ -762,6 +794,15 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
     chart.setStyles(theme === "dark" ? "dark" : "light");
   }, [theme, hasCandles]);
 
+  useEffect(() => {
+    const chart = instance.current;
+    if (!chart || !hasCandles) return;
+    chart.setStyles(theme === "dark" ? "dark" : "light");
+    // KLineCharts exposes the candle series through its style override; area uses the same
+    // OHLCV data with an area fill instead of candles.
+    chart.setStyles({ candle: { type: chartType === "area" ? "area" : "candle" } });
+  }, [chartType, theme, hasCandles]);
+
   const resize = (next) => setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Math.round(next))));
   const startDrawing = () => instance.current?.createOverlay(drawingType);
   const clearDrawings = () => {
@@ -802,7 +843,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
   const saveLayout = () => {
     try {
       localStorage.setItem(layoutKey, JSON.stringify({
-        version: 1, symbol, interval, markerMode, indicatorIds, scale: requestedScale, height
+        version: 1, symbol, interval, markerMode, indicatorIds, scale: requestedScale, height, chartType
       }));
       setLayoutMessage("Layout saved for this symbol and interval.");
     } catch {
@@ -822,90 +863,127 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       setIndicatorIds(Array.isArray(layout.indicatorIds) ? layout.indicatorIds : ["MA:overlay", "VOL:pane"]);
       setRequestedScale(layout.scale === "market-cap" ? "market-cap" : "price");
       setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Number(layout.height) || CHART_DEFAULT)));
+      setChartType(layout.chartType === "area" ? "area" : "candle");
       setLayoutMessage("Saved layout loaded.");
     } catch {
       setLayoutMessage("Saved layout could not be read.");
     }
   };
   return h("div", { className: "desk-chart kline-chart-card", style: { "--chart-height": height + "px" } },
-    h("div", { className: "chart-tools" },
-      hasCandles && h("div", { className: "chart-scale", role: "group", "aria-label": "Chart scale" },
-        h(Button, { type: "button", "aria-pressed": scale === "price", onClick: () => setRequestedScale("price") }, "Price"),
-        h(Button, { type: "button", disabled: !capAvailable, "aria-pressed": scale === "market-cap",
-          onClick: () => setRequestedScale("market-cap"),
-          title: capAvailable ? "Estimated using the latest implied supply" : "Waiting for a fresh market cap and price quote" },
-          "Market Cap")),
-      hasCandles && h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
-        h("option", { value: "both" }, "All trade markers"), h("option", { value: "pool" }, "Pool trades"),
-        h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers")),
-      hasCandles && h("details", { className: "chart-details kline-indicators" },
-        h("summary", null, "Indicators"),
-        h("div", { className: "kline-option-list" },
-          indicatorOptions.map(([id, label]) => h("label", { key: id },
-            h("input", { type: "checkbox", checked: indicatorIds.includes(id),
-              onChange: () => setIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) }),
-            label)))),
-      hasCandles && h("details", { className: "chart-details kline-drawings" },
-        h("summary", null, "Drawings"),
-        h("div", { className: "kline-drawing-tools" },
-          h("label", { htmlFor: "kline-drawing-type" }, "Drawing"),
-          h("select", { id: "kline-drawing-type", value: drawingType, onChange: (e) => setDrawingType(e.target.value) },
-            overlays.map((name) => h("option", { key: name, value: name }, name))),
-          h("button", { type: "button", onClick: startDrawing }, "Start drawing"),
-          h("button", { type: "button", onClick: undoDrawing }, "Undo drawing"),
-          h("button", { type: "button", onClick: exportPng }, "Export PNG"),
-          h("button", { type: "button", onClick: saveLayout }, "Save layout"),
-          h("button", { type: "button", onClick: loadLayout }, "Load layout"),
-          h("button", { type: "button", onClick: clearDrawings }, "Clear drawings"))),
-      layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage),
-      hasCandles && h("details", { className: "chart-details" }, h("summary", null, "Pool details"),
-        h("div", null, h("dl", null,
-          [["Pool price", price(quote.price)], ["Market cap", compactUsd(quote.market_cap)], ["FDV", compactUsd(quote.fdv)],
-            ["Liquidity", compactUsd(quote.liquidity)], ["24h volume", compactUsd(quote.volume_24h)]].map(
-              ([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
-          h("small", null, detail?.quote_at ? (detail.quote_stale ? "Delayed · " : "") + time(detail.quote_at) + " WAT" :
-            detail?.quote_stale ? "Quote unavailable" : "Loading quote…")))),
-    hasCandles && h("div", { ref: host, className: "kline-chart-host",
-      role: "img", "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
-    !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "KLineCharts assets are unavailable."),
-    hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
-      "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
-      title: "Drag to resize. Use arrow keys when focused.",
-      onPointerDown: (event) => {
-        if (event.button !== 0) return;
-        event.currentTarget.focus();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { start: event.clientY, height };
-      },
-      onPointerMove: (event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.start); },
-      onLostPointerCapture: () => { drag.current = null; },
-      onKeyDown: (event) => {
-        const target = { ArrowUp: height - 24, ArrowDown: height + 24, Home: CHART_MIN, End: CHART_MAX }[event.key];
-        if (target == null) return;
-        event.preventDefault();
-        resize(target);
-      } }, h("span", { "aria-hidden": true })),
-    hasCandles && h("div", { className: "chart-legend" },
-      markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
-      markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
-      scale === "market-cap" && h("span", null, "Estimated cap · Latest implied supply applied to all candles"),
-      h("span", null, "KLineCharts · Apache-2.0 · UTC"),
-      h("a", { href: "/vendor/klinecharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")),
-    hasCandles && h("details", { className: "kline-data" },
-      h("summary", null, "OHLCV data"),
-      h("div", { className: "kline-table-wrap" },
-        h("table", { className: "kline-table" },
-          h("caption", null, "Raw pool candles. The Market Cap scale applies the latest implied supply to prices; volume is unchanged."),
-          h("thead", null, h("tr", null,
-            ["Time (UTC)", "Open", "High", "Low", "Close", "Volume"].map((name) => h("th", { key: name }, name)))),
-          h("tbody", null, candles.slice(-20).reverse().map((candle, index) => h("tr", { key: candle[0] + ":" + index },
-            h("td", null, utcTime(candle[0])),
-            h("td", null, price(candle[1])), h("td", null, price(candle[2])),
-            h("td", null, price(candle[3])), h("td", null, price(candle[4])),
-            h("td", null, candle[5].toLocaleString()))))))),
-    hasCandles && h("p", { className: "kline-note", role: "note" },
-      "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features."));
-}
+      h("div", { className: "chart-toolbar chart-toolbar--main" },
+        h("div", { className: "chart-symbol-menu" },
+          h("button", {
+            type: "button", className: "chart-symbol-button",
+            "aria-expanded": symbolOpen, "aria-haspopup": "listbox",
+            onClick: () => setSymbolOpen((open) => !open),
+          }, h(Icon, { name: "search", size: 14 }), h("span", null, symbol),
+            h(Icon, { name: "arrow", size: 12 })),
+          symbolOpen && h("div", { className: "chart-popover chart-symbol-popover", role: "listbox", "aria-label": "Select a symbol" },
+            h(Input, {
+              autoFocus: true, type: "search", placeholder: "Search symbol or pool",
+              "aria-label": "Search symbols", value: symbolQuery,
+              onChange: (event) => setSymbolQuery(event.target.value),
+            }),
+            filteredSymbols.slice(0, 40).map((row) => h("button", {
+              key: row.id, type: "button", role: "option",
+              "aria-selected": row.id === (selectedId || ""),
+              className: "chart-symbol-option",
+              onClick: () => { choose(row.id); setSymbolOpen(false); setSymbolQuery(""); },
+            }, h("span", { className: "chart-symbol-name" }, row.symbol || row.name || shorten(row.mint || row.pool)),
+              h("small", null, row.name || row.symbol || shorten(row.mint || row.pool)))),
+            !filteredSymbols.length && h("p", { className: "empty" }, "No symbols match that search."),
+            h("button", { type: "button", className: "button chart-popover-close", onClick: () => setSymbolOpen(false) }, "Close")),
+        h("div", { className: "chart-intervals", role: "group", "aria-label": "Candle interval" },
+          [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
+            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
+        hasCandles && h("div", { className: "chart-scale", role: "group", "aria-label": "Chart scale" },
+          h(Button, { type: "button", "aria-pressed": scale === "price", onClick: () => setRequestedScale("price") }, "Price"),
+          h(Button, { type: "button", disabled: !capAvailable, "aria-pressed": scale === "market-cap",
+            onClick: () => setRequestedScale("market-cap"),
+            title: capAvailable ? "Estimated using the latest implied supply" : "Waiting for a fresh market cap and price quote" },
+            "Market Cap")),
+        hasCandles && h("label", { className: "chart-marker-label" }, "Markers",
+          h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (event) => setMarkerMode(event.target.value) },
+            h("option", { value: "both" }, "All"), h("option", { value: "pool" }, "Pool"),
+            h("option", { value: "paper" }, "Paper"), h("option", { value: "none" }, "Hide"))),
+        h("label", { className: "chart-type-label" }, "Type",
+          h("select", { "aria-label": "Chart type", value: chartType, onChange: (event) => setChartType(event.target.value) },
+            h("option", { value: "candle" }, "Candles"), h("option", { value: "area" }, "Area"))),
+        h("div", { className: "chart-toolbar-actions" },
+          h("button", { type: "button", className: "button",
+            "aria-expanded": indicatorOpen, onClick: () => setIndicatorOpen((open) => !open) },
+            h(Icon, { name: "activity", size: 13 }), "Indicators"),
+          indicatorOpen && h("div", { className: "chart-popover chart-indicators-popover" },
+            h("div", { className: "chart-popover-head" }, h("strong", null, "Indicators"),
+              h("button", { type: "button", className: "button", onClick: () => setIndicatorOpen(false) }, "Done")),
+            h("div", { className: "kline-option-list" },
+              indicatorOptions.map(([id, label]) => h("label", { key: id },
+                h("input", { type: "checkbox", checked: indicatorIds.includes(id),
+                  onChange: () => setIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) }),
+                label))),
+            h("div", { className: "chart-popover-foot" }, h("span", null, "Pane indicators add a pane below the chart."))),
+          h("button", { type: "button", className: "button",
+            "aria-expanded": drawingOpen, onClick: () => setDrawingOpen((open) => !open) },
+            h(Icon, { name: "activity", size: 13 }), "Drawings"),
+          drawingOpen && h("div", { className: "chart-popover chart-drawings-popover" },
+            h("div", { className: "chart-popover-head" }, h("strong", null, "Drawings"),
+              h("button", { type: "button", className: "button", onClick: () => setDrawingOpen(false) }, "Done")),
+            h("label", { htmlFor: "chart-drawing-type" }, "Drawing"),
+            h("select", { id: "chart-drawing-type", value: drawingType, onChange: (event) => setDrawingType(event.target.value) },
+              overlays.map((name) => h("option", { key: name, value: name }, name))),
+            h("div", { className: "chart-drawing-actions" },
+              h(Button, { type: "button", onClick: startDrawing }, "Start drawing"),
+              h(Button, { type: "button", onClick: undoDrawing }, "Undo"),
+              h(Button, { type: "button", onClick: clearDrawings }, "Clear"),
+              h(Button, { type: "button", onClick: exportPng }, "PNG")),
+            h("div", { className: "chart-drawing-actions" },
+              h(Button, { type: "button", onClick: saveLayout }, "Save layout"),
+              h(Button, { type: "button", onClick: loadLayout }, "Load layout")),
+            layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage)),
+          h(Button, { type: "button", onClick: () => { setHeight(CHART_DEFAULT); notify?.( "success", "Chart pane size restored."); } }, "Reset size"),
+          h(Button, { type: "button", onClick: exportPng }, "PNG"))),
+        layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage),
+        hasCandles && h("div", { ref: host, className: "kline-chart-host",
+          role: "img", "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
+        !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "KLineCharts assets are unavailable."),
+        hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
+          "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
+          title: "Drag to resize. Use arrow keys when focused.",
+          onPointerDown: (event) => {
+            if (event.button !== 0) return;
+            event.currentTarget.focus();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { start: event.clientY, height };
+          },
+          onPointerMove: (event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.start); },
+          onLostPointerCapture: () => { drag.current = null; },
+          onKeyDown: (event) => {
+            const target = { ArrowUp: height - 24, ArrowDown: height + 24, Home: CHART_MIN, End: CHART_MAX }[event.key];
+            if (target == null) return;
+            event.preventDefault();
+            resize(target);
+          } }, h("span", { "aria-hidden": true })),
+        hasCandles && h("div", { className: "chart-legend" },
+          markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
+          markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
+          scale === "market-cap" && h("span", null, "Estimated cap · Latest implied supply applied to all candles"),
+          h("span", null, "KLineCharts · Apache-2.0 · UTC"),
+          h("a", { href: "/vendor/klinecharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")),
+        hasCandles && h("details", { className: "kline-data" },
+          h("summary", null, "OHLCV data"),
+          h("div", { className: "kline-table-wrap" },
+            h("table", { className: "kline-table" },
+              h("caption", null, "Raw pool candles. The Market Cap scale applies the latest implied supply to prices; volume is unchanged."),
+              h("thead", null, h("tr", null,
+                ["Time (UTC)", "Open", "High", "Low", "Close", "Volume"].map((name) => h("th", { key: name }, name)))),
+              h("tbody", null, candles.slice(-20).reverse().map((candle, index) => h("tr", { key: candle[0] + ":" + index },
+                h("td", null, utcTime(candle[0])),
+                h("td", null, price(candle[1])), h("td", null, price(candle[2])),
+                h("td", null, price(candle[3])), h("td", null, price(candle[4])),
+                h("td", null, candle[5].toLocaleString())))))),
+        hasCandles && h("p", { className: "kline-note", role: "note" },
+          "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features."))));
+  }
 
 function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
   const [tab, setTab] = useState("Trades");
@@ -989,24 +1067,108 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
         fomoUrl && h("a", { className: "fomo-link", href: fomoUrl,
           target: "_blank", rel: "noopener noreferrer" }, "Open in Fomo ", h(Icon, { name: "arrow", size: 14 })))),
     h(CardContent, null,
-      h("div", { className: "chart-toolbar" },
-        h("select", { value: coin?.id || "", "aria-label": "Chart coin", onChange: (e) => choose(e.target.value) },
-          h("option", { value: "", disabled: true }, "Select a coin"),
-          rows.map((r) => h("option", { key: r.id, value: r.id }, (r.symbol || r.name || shorten(r.mint)) +
-            (open.includes(r.id) ? " · Paper position open" : "")))),
-        h("div", { className: "chart-intervals", "aria-label": "Candle interval" },
-          [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
-            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
-        h(Button, { type: "button", onClick: () => { setHeight(CHART_DEFAULT); notify("success", "Chart pane size restored."); } }, "Reset pane size")),
       h("div", { className: "chart-summary" },
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open"),
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
         chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT")),
-      coin ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
-        candles, interval, events, trades, theme, detail, height, setHeight, requestedScale, setRequestedScale, symbol: coin.symbol || coin.name || shorten(coin.mint),
-        emptyMessage: chart ? "No candles available for this pool and interval." : "Loading candles…" })
-        : h("p", { className: "empty", role: "status" }, "Waiting for a coin with a known pool."),
-      coin && h(MarketActivity, { key: network + ":" + coin.id, coin, detail, trades, fomoUrl, network })));
+      coin
+        ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
+            candles, interval, events, trades, theme, detail, height, setHeight, requestedScale, setRequestedScale,
+            rows, choose, setInterval, selectedId: coin?.id, symbol: coin.symbol || coin.name || shorten(coin.mint),
+            emptyMessage: chart ? "No candles available for this pool and interval." : "Loading candles…" })
+        : h("p", { className: "empty", role: "status" }, "Waiting for a coin with a known pool.")));
+}
+
+function EventTable({ title, description, events, network, empty, showPnl = false }) {
+  if (!events.length) {
+    return h(Card, { className: "feed-card" },
+      h(CardHeader, null, h("div", null, h(CardTitle, null, title), h(CardDescription, null, description))),
+      h(CardContent, null, h("p", { className: "empty", role: "status" }, empty)));
+  }
+  return h(Card, { className: "feed-card" },
+    h(CardHeader, null,
+      h("div", null, h(CardTitle, null, title), h(CardDescription, null, description)),
+      h(Badge, { variant: "secondary" }, events.length + (events.length === 1 ? " event" : " events"))),
+    h(CardContent, null,
+      h(Table, null,
+        h(TableHeader, null, h(TableRow, null,
+          ["Time (WAT)", "Side", "Pool", "Amount", showPnl ? "P/L" : "Reason"].map((column) =>
+            h(TableHead, { key: column, scope: "col" }, column)))),
+        h(TableBody, null, events.slice(0, 50).map((row, index) => h(TableRow, { key: (row.at || row.minute) + ":" + index },
+          h(TableCell, null, row.at ? time(row.at) : "Minute " + row.minute),
+          h(TableCell, null, h(Direction, { action: row.side || row.action })),
+          h(TableCell, null, row.pool
+            ? h("a", { href: poolURL(network, row.pool), target: "_blank", rel: "noopener noreferrer" }, row.name || shorten(row.pool))
+            : h(CoinLink, { mint: row.mint, label: row.mint }, h("span", null, shorten(row.mint)))),
+          h(TableCell, null, money(row.usd ?? row.amount_usd ?? row.cash_usd)),
+          h(TableCell, null, row.pnl == null ? "—" : money(row.pnl)),
+          h(TableCell, null, row.reason || "—")))))));
+}
+
+function PaperActions({ events }) {
+  return h(Card, { className: "feed-card" },
+    h(CardHeader, null,
+      h("div", null, h(CardTitle, null, "Paper actions"),
+        h(CardDescription, null, "Solana BUY/SELL events recorded by the session engine.")),
+      h(Badge, { variant: "secondary" }, events.length + (events.length === 1 ? " event" : " events"))),
+    h(CardContent, null,
+      events.length
+        ? h(Table, null,
+            h(TableHeader, null, h(TableRow, null,
+              ["Time (WAT)", "Side", "Mint", "Reason"].map((column) => h(TableHead, { key: column, scope: "col" }, column)))),
+            h(TableBody, null, events.slice(0, 50).map((row, index) => h(TableRow, { key: row.at + ":" + index },
+              h(TableCell, null, time(row.at)),
+              h(TableCell, null, h(Direction, { action: row.side || row.action })),
+              h(TableCell, null, h(CoinLink, { mint: row.mint, label: row.mint }, h("span", null, shorten(row.mint)))),
+              h(TableCell, null, row.reason)))))
+        : h("p", { className: "empty", role: "status" }, "No paper actions recorded yet.")));
+}
+
+function DeskFeed({ solana, info, book, coin, detail, chart, network, failure, onExit, exiting, choose }) {
+  const [tab, setTab] = useState("Live pools");
+  const tabs = ["Live pools", "Trades", "Fills", "Decisions", "Bots", "Overview"];
+  const fomoUrl = solana && coin ? "https://fomo.family/tokens/solana/" + coin.mint : null;
+  const trades = detail?.trades || [];
+  const chartEvents = info.chart_events || [];
+  const sessionEvents = info.events || [];
+  const bookEvents = book?.events || [];
+  const panels = {
+    "Live pools": solana
+      ? h(CoinFeed, { rows: info.rows || [], lastRefresh: info.now, choose })
+      : h(ChainPools, { network, book, now: info.now, choose, onExit, exiting }),
+    "Trades": solana
+      ? h(MarketActivity, { coin, detail, trades, fomoUrl, network })
+      : h(EventTable, { title: "Pool trades", description: "Recent recorded activity for the selected chain.", events: bookEvents, network, empty: "No pool activity recorded for this chain.", showPnl: true }),
+    "Fills": solana
+      ? h(PaperActions, { events: chartEvents })
+      : h(ChainFills, { network, events: bookEvents }),
+    "Decisions": solana
+      ? h("div", { className: "feed-subgrid" },
+          h(Decisions, { events: sessionEvents }),
+          h(ScreeningHistory, { rows: info.screening_history || [] }))
+      : h(EventTable, { title: "Paper decisions", description: "Session decisions for the selected chain.", events: bookEvents, network, empty: "No paper decisions recorded for this chain.", showPnl: true }),
+    "Bots": solana
+      ? h(WorkerActivity, { data: info, chart, coin, disconnected: failure })
+      : h("div", { className: "empty" }, "Bot activity is reported by the Solana paper session."),
+    "Overview": solana
+      ? h("div", { className: "overview-grid" },
+          h(EquityChart, { points: info.points || [], starting: info.starting_cash }),
+          h(Market, { data: info }))
+      : h("div", { className: "empty" }, "No Solana equity or market overview for this chain."),
+  };
+  return h("section", { className: "desk-feed", "aria-label": "Desk activity" },
+    h("div", { className: "feed-tabs", role: "tablist", "aria-label": "Desk activity" },
+      tabs.map((name) => h("button", {
+        key: name, type: "button", role: "tab",
+        id: "feed-tab-" + name.toLowerCase().replace(/\s+/g, "-"),
+        "aria-selected": tab === name,
+        "aria-controls": "feed-panel",
+        className: "feed-tab" + (tab === name ? " selected" : ""),
+        onClick: () => setTab(name),
+      }, name))),
+    h("div", { id: "feed-panel", className: "feed-panel", role: "tabpanel",
+      "aria-labelledby": "feed-tab-" + tab.toLowerCase().replace(/\s+/g, "-") },
+      panels[tab]));
 }
 
 const OPENUI_STORAGE = "overnight-openui-dashboards-v1";
@@ -1420,6 +1582,12 @@ function App({ onSignOut }) {
   const feedBadge = failure ? "Reconnecting" : feedReady ? "Feed live" : "Feed waiting";
   const footerValue = solana ? money(info.balance?.equity_usd ?? info.starting_cash) : money(book?.cash);
   const footerStatus = networkLabel + " · " + feedBadge;
+  const openCount = open.length;
+  const positionValue = position ? Number(position.units || 0) * Number(position.mark || 0) : 0;
+  const portfolioValue = solana ? Number(info.balance?.equity_usd ?? info.starting_cash ?? 0) : Number(book?.cash || 0) + positionValue;
+  const poolCount = solana ? (info.rows || []).length : (book?.rows || []).length;
+  const lastScan = solana ? info.scan_observed_at : book?.observed_at;
+  const positionName = position ? position.name : open[0] || null;
   useEffect(() => {
     if (!noticePrefs.live) {
       outageRef.current.dashboard = false;
@@ -1487,54 +1655,35 @@ function App({ onSignOut }) {
     finally { setExitBusy(false); }
   }
   return h("div", { className: "desk-shell" },
-    h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
-    h("aside", { className: "sidebar" },
-      h("a", { className: "brand", href: "#dashboard" }, h("span", { className: "brand-icon" }, h(Icon, { name: "logo", size: 22 })),
-        h("div", null, "Overnight Desk", h("small", null, "Paper trading desk"))),
-      h(NavigationMenu, { "aria-label": "Dashboard sections" },
-        [["dashboard", "Overview", "grid"], ["workers", "Bots", "radar"], ["trading-chart", "Trading chart", "activity"], ["coin-feed", "Markets", "radar"], ["decisions", "Decisions", "activity"]]
-          .map(([id, label, icon]) => h("a", { key: id, href: "#" + id, onClick: id === "workers" && !solana ? () => {
-              selectNetwork("solana");
-              requestAnimationFrame(() => document.getElementById("workers")?.scrollIntoView?.());
-            } : undefined, "aria-current": section === id ? "location" : undefined },
-            h(Icon, { name: icon }), label))),
-      h("div", { className: "sidebar-foot" }, h(Marker),
-        h("div", null, failure ? "Reconnecting" : data ? "Desk online" : "Connecting", h("small", null, "Simulation")))),
-    h("main", { className: "workspace", id: "dashboard" },
-      h("header", { className: "page-header" }, h("div", null,
-        h("h1", null, "Market overview"),
-        h("p", null, "Paper trading · 24/7")),
-        h(Menubar, { className: "header-badges", role: "group", "aria-label": "Desk controls" },
+      h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
+      h("header", { className: "page-header page-header--dock" },
+        h(ChainSwitcher, { network, select: selectNetwork }),
+        h("div", { className: "header-stats" },
+          h(HeaderStat, { label: "Portfolio", value: money(portfolioValue),
+            detail: solana ? "Solana paper equity" : networkLabel + " paper cash", icon: "wallet" }),
+          h(HeaderStat, { label: "Indexed pools", value: String(poolCount),
+            detail: lastScan ? "Last scan " + time(lastScan) + " WAT" : "Waiting for scan", icon: "radar" }),
+          h(HeaderStat, { label: "Positions", value: String(openCount),
+            detail: positionName ? positionName + " open" : "Flat", icon: "activity" })),
+        h(Menubar, { className: "header-badges header-badges--right", role: "group", "aria-label": "Desk controls" },
           h(Status, { status: failure ? "offline" : feedReady ? "online" : "maintenance" }, feedBadge),
           h(ThemeSwitcher, { value: preference, onChange: setPreference }),
           h(NotificationCenter, { prefs: noticePrefs, setPrefs: setNoticePrefs, toasts: notices, setToasts: setNotices, history: noticeHistory }),
           h(Button, { type: "button", onClick: onSignOut }, "Sign out"))),
-      exitMessage && h(Toast, { role: "status" }, exitMessage),
-      !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
-      failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
-      h("section", { id: "coin-feed", className: "market-workspace", "aria-label": "Markets" },
-        h("span", { id: "chain-paper", "aria-hidden": true }),
-        h("div", { className: "network-switcher", role: "group", "aria-label": "Network" },
-          NETWORKS.map(([id, label]) => h(Button, { key: id, type: "button", "aria-pressed": network === id,
-            onClick: () => selectNetwork(id) }, label))),
-        info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
-          update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }),
-        solana ? h("section", { className: "chart-grid", "aria-label": "Equity and market signals" },
-          h(EquityChart, { points: info.points, starting: data ? info.starting_cash : null }),
-          h(Market, { data: info })) :
-          h("div", { className: "chain-totals", "aria-label": networkLabel + " paper balance" },
-            h(Metric, { label: "Cash", value: money(book?.cash), detail: networkLabel, icon: "wallet" }),
-            h(Metric, { label: "Indexed pools", value: book?.rows?.length ?? "—",
-              detail: book?.observed_at ? "Last scan " + time(book.observed_at) + " WAT" : "Waiting for scan", icon: "radar" }),
-            h(Metric, { label: "Position", value: position ? "Open" : "Flat", detail: position?.name || "No open position", icon: "activity" })),
-        solana ? h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }) :
-          h(ChainPools, { network, book, now: info.now, choose, onExit: exitPosition, exiting: exitBusy }),
-        h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
-          events, network, networkLabel, notify }),
-        solana && h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
-        solana && h(ScreeningHistory, { rows: info.screening_history || [] }),
-        h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" },
-          solana ? h(Decisions, { events: info.events }) : h(ChainFills, { network, events: book?.events || [] })))),
+      h("main", { className: "workspace", id: "dashboard" },
+        exitMessage && h(Toast, { role: "status" }, exitMessage),
+        !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
+        failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
+        h("section", { id: "coin-feed", className: "market-workspace", "aria-label": "Markets" },
+          h("span", { id: "chain-paper", "aria-hidden": true }),
+          h("div", { className: "desk-layout" },
+            h("div", { className: "desk-chart-column" },
+              h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
+                events, network, networkLabel, notify })),
+            h("aside", { className: "desk-risk-column", "aria-label": "Risk settings" },
+              info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
+                update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }))),
+          h(DeskFeed, { solana, info, book, coin, detail, chart, network, failure, onExit: exitPosition, exiting: exitBusy, choose }))),
     h("footer", { className: "desk-footer" },
       h("div", { className: "desk-footer-inner" },
         h("div", { className: "paper-balance", title: solana ? "Simulated Solana session equity" : "Simulated " + networkLabel + " cash" },

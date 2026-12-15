@@ -10,6 +10,8 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "@openuidev/browser-bundle": "0.2.4"
+    "@openuidev/browser-bundle": "0.2.4",
+    "esbuild": "^0.25.10",
+    "klinecharts": "^10.1.1"
   }
 }

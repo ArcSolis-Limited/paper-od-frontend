@@ -1,5 +1,5 @@
 "use strict";
-const { createElement: h, useEffect, useRef, useState } = React;
+const { createElement: h, useCallback, useEffect, useRef, useState } = React;
 const { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button, Input,
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell, Field, Label, Item, Pagination, NavigationMenu, Menubar, Drawer,
   MessageScroller, Message, Bubble, PromptInput, Toast, Spinner, Marker, Direction, ThemeSwitcher, Status } = deskUI;
@@ -314,13 +314,55 @@ function PushPreferences() {
     message && h(Toast, { className: "alert-toast", role: "status" }, message));
 }
 
+const NOTICE_PREFS_KEY = "overnight-notification-preferences-v1";
+const NOTICE_HISTORY_KEY = "overnight-notification-history-v1";
+const DEFAULT_NOTICE_PREFS = { wallet: true, live: true, watchlist: false, bot: false };
+function readNoticePrefs() {
+  try { return { ...DEFAULT_NOTICE_PREFS, ...JSON.parse(localStorage.getItem(NOTICE_PREFS_KEY) || "{}") }; }
+  catch { return DEFAULT_NOTICE_PREFS; }
+}
+function readNoticeHistory() {
+  try { const value = JSON.parse(localStorage.getItem(NOTICE_HISTORY_KEY) || "[]"); return Array.isArray(value) ? value.slice(0, 50) : []; }
+  catch { return []; }
+}
+function NotificationCenter({ prefs, setPrefs, toasts, setToasts, history }) {
+  const [opened, setOpened] = useState(false);
+  const dismiss = id => setToasts(previous => previous.filter(row => row.id !== id));
+  const togglePref = key => setPrefs(previous => {
+    const next = { ...previous, [key]: !previous[key] };
+    try { localStorage.setItem(NOTICE_PREFS_KEY, JSON.stringify(next)); } catch { /* Optional persistence. */ }
+    return next;
+  });
+  return h(React.Fragment, null,
+    h("div", { className: "notification-control" },
+      h(Button, { type: "button", className: "icon-button", "aria-label": "Notifications and preferences",
+        "aria-expanded": opened, onClick: () => setOpened(value => !value), title: "Notification preferences and history" },
+        h(Icon, { name: "bell", size: 17 }), history.length > 0 && h("span", { className: "notification-count" }, Math.min(history.length, 99))),
+      opened && h("section", { className: "notification-popover", "aria-label": "Notification preferences" },
+        h("div", { className: "notification-popover-head" }, h("strong", null, "Notifications"),
+          h(Button, { type: "button", onClick: () => setOpened(false), "aria-label": "Close notifications" }, "Close")),
+        h("div", { className: "notification-switches" }, [
+          ["wallet", "Wallet activity"], ["live", "Live data"], ["watchlist", "Watchlist alerts"], ["bot", "Bot alerts"],
+        ].map(([key, label]) => h("label", { key }, h("span", null, label),
+          h("input", { type: "checkbox", checked: prefs[key], onChange: () => togglePref(key) })))),
+        h("div", { className: "notification-history" }, h("strong", null, "History"),
+          history.length ? history.slice(0, 12).map(item => h("div", { className: "notification-history-item", key: item.id },
+            h("span", null, item.message), h("small", null, new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })))) :
+            h("p", { className: "empty" }, "Transaction outcomes and bot alerts will appear here.")))),
+    h("div", { className: "toast-stack", "aria-live": "polite", "aria-relevant": "additions text" }, toasts.map(item =>
+      h("div", { className: "desk-notice " + item.kind, role: item.kind === "error" ? "alert" : "status", key: item.id },
+        h("span", null, item.message), item.action && h("a", { href: item.action.href, target: item.action.external ? "_blank" : undefined,
+          rel: item.action.external ? "noopener noreferrer" : undefined }, item.action.label),
+        h(Button, { type: "button", onClick: () => dismiss(item.id), "aria-label": "Dismiss notification" }, "×")))));
+}
+
 const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB Chain"], ["eth", "Ethereum"],
   ["robinhood", "Robinhood Chain"], ["elysium", "Elysium"]];
 const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", eth: "https://etherscan.io",
   bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com" };
 const poolURL = (network, pool) => "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(pool);
 
-function ChainPools({ network, book, now, choose }) {
+function ChainPools({ network, book, now, choose, onExit, exiting }) {
   const position = book?.position;
   const delayed = !book?.source_ok || now - book.observed_at > 300;
   return h(Card, { className: "feed-card" },
@@ -329,7 +371,9 @@ function ChainPools({ network, book, now, choose }) {
       h(Badge, { variant: position ? "positive" : "secondary" }, position ? "Position open" : "1% modeled cost per side")),
     h(CardContent, null,
       position && h("p", null, "Open paper position · ", h("a", { href: "#trading-chart", onClick: () => choose(position.pool) },
-        position.name), " · Last mark ", price(position.mark), delayed || now - position.marked_at > 300 ? " (stale)" : ""),
+        position.name), " · Last mark ", price(position.mark), delayed || now - position.marked_at > 300 ? " (stale)" : "",
+        h(Button, { type: "button", variant: "outline", className: "manual-exit", disabled: exiting,
+          onClick: () => onExit(network, position) }, exiting ? "Exiting…" : "Exit paper position")),
       book?.rows?.length ? h(Table, null,
         h(TableHeader, null, h(TableRow, null, ["Pool", "Price", "Liquidity", "Status"].map(
           title => h(TableHead, { key: title }, title)))),
@@ -485,46 +529,301 @@ function chartMarkers(candles, interval, events, trades, mode) {
 }
 
 const CHART_MIN = 270, CHART_MAX = 840, CHART_DEFAULT = 390;
+const utcTime = (seconds) => new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC", day: "2-digit", month: "short", year: "numeric",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+}).format(seconds * 1000);
+
+const klineCandles = (candles, factor) => candles.map(([time, open, high, low, close, volume]) => ({
+  timestamp: time * 1000,
+  open: open * factor,
+  high: high * factor,
+  low: low * factor,
+  close: close * factor,
+  volume
+}));
+
+const klineMarkers = (candles, interval, events, trades, markerMode, factor) => {
+  if (markerMode === "none") return [];
+  const candlesByTime = new Map(candles.map((candle) => [candle[0], candle]));
+  const bucket = (seconds) => Math.floor(seconds / (interval * 60)) * interval * 60;
+  const markers = [];
+  if (markerMode === "both" || markerMode === "pool") {
+    const counts = new Map();
+    for (const trade of trades) {
+      const time = bucket(trade.time);
+      if (!candlesByTime.has(time)) continue;
+      const key = time + ":" + trade.side;
+      const group = counts.get(key) || { time, side: trade.side, count: 0 };
+      group.count++;
+      counts.set(key, group);
+    }
+    for (const { time, side, count } of counts.values()) {
+      const candle = candlesByTime.get(time);
+      if (!candle) continue;
+      const buy = side === "buy";
+      const value = (buy ? candle[3] : candle[2]) * factor;
+      markers.push({
+        time,
+        value: Number.isFinite(value) ? value : candle[4] * factor,
+        text: (buy ? "▲ " : "▼ ") + count,
+        color: buy ? "#0e969c" : "#da7b36"
+      });
+    }
+  }
+  if (markerMode === "both" || markerMode === "paper") {
+    for (const event of events) {
+      const time = bucket(event.at);
+      const candle = candlesByTime.get(time);
+      if (!candle) continue;
+      const buy = event.action === "BUY";
+      const rawPrice = Number.isFinite(event.price) ? event.price : candle[4];
+      markers.push({
+        time,
+        value: rawPrice * factor,
+        text: "Paper " + event.action.toLowerCase(),
+        color: buy ? "#1a9f76" : "#da5980"
+      });
+    }
+  }
+  return markers.sort((a, b) => a.time - b.time);
+};
+
+const PANE_INDICATORS = new Set([
+  "MACD", "RSI", "VOL", "KDJ", "CCI", "OBV", "AVP", "AO", "BIAS", "BRAR",
+  "CR", "EMV", "MTM", "PVT", "PSY", "ROC", "VR", "WR"
+]);
+const INDICATOR_LABELS = {
+  MA: "SMA / MA", EMA: "EMA", BOLL: "Bollinger bands", SAR: "SAR", VOL: "Volume pane",
+  MACD: "MACD pane", RSI: "RSI pane", KDJ: "KDJ pane", CCI: "CCI pane", OBV: "OBV pane",
+  AVP: "AVP pane", AO: "AO pane", BIAS: "BIAS pane", BRAR: "BRAR pane", CR: "CR pane",
+  EMV: "EMV pane", MTM: "MTM pane", PVT: "PVT pane", PSY: "PSY pane", ROC: "ROC pane",
+  VR: "VR pane", WR: "WR pane", SMA: "SMA", BBI: "BBI", DMA: "DMA", DMI: "DMI", TRIX: "TRIX"
+};
+const klineIndicatorOptions = (library) => {
+  const supported = library?.getSupportedIndicators?.() ||
+    ["MA", "EMA", "BOLL", "SAR", "VOL", "MACD", "RSI"];
+  return supported.map((name) => [
+    name + ":" + (PANE_INDICATORS.has(name) ? "pane" : "overlay"),
+    INDICATOR_LABELS[name] || name
+  ]);
+};
 
 function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage, requestedScale, setRequestedScale }) {
   const drag = useRef(null);
   const host = useRef(null);
   const instance = useRef(null);
+  const dataRef = useRef([]);
+  const barCallback = useRef(null);
+  const markerIds = useRef([]);
+  const lastSignature = useRef("");
+  const library = window.klinecharts;
+  const hasCandles = candles.length > 0 && Boolean(library);
   const [markerMode, setMarkerMode] = useState("both");
+  const [indicatorIds, setIndicatorIds] = useState(["MA:overlay", "VOL:pane"]);
+  const [drawingType, setDrawingType] = useState("segment");
+  const [layoutMessage, setLayoutMessage] = useState("");
   const quote = detail?.quote || {};
   // The feed supplies a spot market cap. Apply its implied supply to historical price candles.
   const supply = quote.market_cap / quote.price;
   const capAvailable = !detail?.quote_stale && Number.isFinite(supply) && supply > 0;
   const scale = requestedScale === "market-cap" && capAvailable ? "market-cap" : "price";
   const factor = scale === "market-cap" ? supply : 1;
-  const library = window.OvernightOpenCharts;
-  const hasCandles = candles.length > 0 && Boolean(library);
+  const close = candles.at(-1)?.[4];
+  const pipDigits = close > 0 ? Math.max(0, Math.min(19, 4 - Math.floor(Math.log10(close)))) : 8;
+  const overlays = library?.getSupportedOverlays?.() || [];
+  const indicatorOptions = klineIndicatorOptions(library);
+  const markerList = klineMarkers(candles, interval, events, trades, markerMode, factor);
+  const dataSignature = candles.length + ":" + candles[0]?.[0] + ":" + candles.at(-1)[0] + ":" + candles.at(-1)[4] + ":" + factor;
 
-  useEffect(() => {
-    if (!hasCandles) return;
-    const panel = library.mount(host.current);
-    instance.current = panel;
-    return () => {
-      panel.dispose();
-      instance.current = null;
-    };
-  }, [library, hasCandles, scale]);
-
-  useEffect(() => {
-    if (!hasCandles) return;
-    const close = candles.at(-1)[4] * factor;
-    const pipDigits = close > 0 ? Math.max(2, Math.min(19, 4 - Math.floor(Math.log10(close)))) : 8;
-    instance.current?.render({
-      candles: candles.map(([time, open, high, low, close, volume]) => ({
-        time, open: open * factor, high: high * factor, low: low * factor, close: close * factor, volume,
-      })),
-      timeframe: interval === 60 ? "1h" : interval + "m",
-      markers: chartMarkers(candles, interval, events, trades, markerMode),
-      theme, symbol: scale === "market-cap" ? symbol + " · Est. cap (USD)" : symbol, pipDigits,
+  const applyIndicators = useCallback((chart, ids) => {
+    if (!chart) return;
+    const wanted = ids.map((id) => {
+      const [name, pane] = id.split(":");
+      return { name, overlay: pane !== "pane" };
     });
-  }, [hasCandles, candles, interval, events, trades, markerMode, theme, symbol, scale, factor]);
+    const current = chart.getIndicators();
+    const stale = new Set();
+    for (const indicator of current) {
+      const wantedMatch = wanted.find((item) => item.name === indicator.name &&
+        (item.overlay ? indicator.paneId === "candle_pane" : indicator.paneId !== "candle_pane"));
+      if (!wantedMatch) stale.add(indicator.id);
+    }
+    for (const id of stale) chart.removeIndicator({ id });
+    for (const item of wanted) {
+      const matched = chart.getIndicators().find((indicator) => indicator.name === item.name &&
+        (item.overlay ? indicator.paneId === "candle_pane" : indicator.paneId !== "candle_pane"));
+      if (matched) continue;
+      chart.createIndicator(item.overlay ? { name: item.name, paneId: "candle_pane" } : item.name, item.overlay);
+    }
+  }, []);
+
+  const applyMarkers = useCallback((chart, markers) => {
+    if (!chart) return;
+    for (const id of markerIds.current) chart.removeOverlay(id);
+    markerIds.current = [];
+    for (const marker of markers) {
+      const id = chart.createOverlay({
+        name: "simpleAnnotation",
+        points: [{ timestamp: marker.time, value: marker.value }],
+        extendData: marker.text,
+        groupId: "paper-markers",
+        lock: true,
+        styles: { line: { color: marker.color, size: 1, style: "solid" } }
+      });
+      if (id) markerIds.current.push(id);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasCandles || !library || !host.current) return;
+    const chart = library.init(host.current, {
+      layout: {
+        backgroundColor: theme === "dark" ? "#151322" : "#ffffff",
+        textColor: theme === "dark" ? "#f6f2ff" : "#221d38",
+        fontFamily: "Geist, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+        fontSize: 11
+      }
+    });
+    instance.current = chart;
+    if (window.__klineDebug) window.__klineChart = chart;
+    dataRef.current = klineCandles(candles, factor);
+    lastSignature.current = dataSignature;
+    chart.setSymbol({ ticker: symbol, pricePrecision: pipDigits, volumePrecision: 0 });
+    chart.setPeriod({ span: interval, type: interval === 60 ? "hour" : "minute" });
+    chart.setDataLoader({
+      getBars: ({ callback }) => callback(dataRef.current, { forward: false, backward: false }),
+      subscribeBar: ({ callback }) => { barCallback.current = callback; },
+      unsubscribeBar: () => { barCallback.current = null; }
+    });
+    chart.setStyles(theme === "dark" ? "dark" : "light");
+    applyIndicators(chart, indicatorIds);
+    applyMarkers(chart, markerList);
+    const observer = new ResizeObserver(() => chart.resize());
+    observer.observe(host.current);
+    return () => {
+      observer.disconnect();
+      barCallback.current = null;
+      for (const id of markerIds.current) chart.removeOverlay(id);
+      markerIds.current = [];
+      library.dispose(host.current);
+      instance.current = null;
+      if (window.__klineDebug) window.__klineChart = null;
+    };
+    // Initialise for the selected symbol/interval/scale. Feed updates are patched below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [library, hasCandles, symbol, interval, scale, applyIndicators, applyMarkers]);
+
+  useEffect(() => {
+    if (!hasCandles || !instance.current) return;
+    if (dataSignature === lastSignature.current) return;
+    if (factor !== 1 && scale === "market-cap") {
+      // A market-cap estimate can refresh after historical candles were drawn.
+      dataRef.current = klineCandles(candles, factor);
+      lastSignature.current = dataSignature;
+      instance.current.setDataLoader({
+        getBars: ({ callback }) => callback(dataRef.current, { forward: false, backward: false }),
+        subscribeBar: ({ callback }) => { barCallback.current = callback; },
+        unsubscribeBar: () => { barCallback.current = null; }
+      });
+      return;
+    }
+    const previous = dataRef.current;
+    dataRef.current = klineCandles(candles, factor);
+    lastSignature.current = dataSignature;
+    if (previous.length !== dataRef.current.length || previous[0]?.timestamp !== dataRef.current[0]?.timestamp) {
+      // Rolling history replaces the whole series; a same-length tail update is enough for live ticks.
+      instance.current.applyNewData(dataRef.current);
+    } else {
+      const last = dataRef.current.at(-1);
+      if (last && barCallback.current) barCallback.current(last);
+    }
+  }, [candles, factor, hasCandles, dataSignature, scale]);
+
+  useEffect(() => {
+    const chart = instance.current;
+    if (!chart || !hasCandles) return;
+    applyMarkers(chart, markerList);
+  }, [markerList, hasCandles, applyMarkers]);
+
+  useEffect(() => {
+    const chart = instance.current;
+    if (!chart || !hasCandles) return;
+    applyIndicators(chart, indicatorIds);
+  }, [indicatorIds, hasCandles, symbol, interval, scale, applyIndicators]);
+
+  useEffect(() => {
+    const chart = instance.current;
+    if (!chart || !hasCandles) return;
+    chart.setStyles(theme === "dark" ? "dark" : "light");
+  }, [theme, hasCandles]);
+
   const resize = (next) => setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Math.round(next))));
-  return h("div", { className: "desk-chart", style: { "--chart-height": height + "px" } },
+  const startDrawing = () => instance.current?.createOverlay(drawingType);
+  const clearDrawings = () => {
+    const chart = instance.current;
+    if (!chart) return;
+    for (const overlay of chart.getOverlays()) {
+      if (overlay.groupId !== "paper-markers") chart.removeOverlay(overlay.id);
+    }
+    setLayoutMessage("Drawings cleared.");
+  };
+  const undoDrawing = () => {
+    const chart = instance.current;
+    if (!chart) return;
+    const drawing = chart.getOverlays().filter((overlay) => overlay.groupId !== "paper-markers").at(-1);
+    if (!drawing) {
+      setLayoutMessage("No drawing to undo.");
+      return;
+    }
+    chart.removeOverlay(drawing.id);
+    setLayoutMessage("Last drawing removed.");
+  };
+  const exportPng = () => {
+    const chart = instance.current;
+    const url = chart?.getConvertPictureUrl?.(true, "png", theme === "dark" ? "#151322" : "#ffffff");
+    if (!url) {
+      setLayoutMessage("Chart export is unavailable in this build.");
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "overnight-desk-" + symbol + "-" + interval + "m.png";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setLayoutMessage("Chart image downloaded.");
+  };
+  const layoutKey = "overnight-chart-layout:" + symbol + ":" + interval;
+  const saveLayout = () => {
+    try {
+      localStorage.setItem(layoutKey, JSON.stringify({
+        version: 1, symbol, interval, markerMode, indicatorIds, scale: requestedScale, height
+      }));
+      setLayoutMessage("Layout saved for this symbol and interval.");
+    } catch {
+      setLayoutMessage("Layout could not be saved in this browser.");
+    }
+  };
+  const loadLayout = () => {
+    try {
+      const raw = localStorage.getItem(layoutKey);
+      if (!raw) {
+        setLayoutMessage("No saved layout for this symbol and interval.");
+        return;
+      }
+      const layout = JSON.parse(raw);
+      if (!layout || layout.version !== 1) throw new Error("Unsupported layout");
+      setMarkerMode(layout.markerMode || "both");
+      setIndicatorIds(Array.isArray(layout.indicatorIds) ? layout.indicatorIds : ["MA:overlay", "VOL:pane"]);
+      setRequestedScale(layout.scale === "market-cap" ? "market-cap" : "price");
+      setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Number(layout.height) || CHART_DEFAULT)));
+      setLayoutMessage("Saved layout loaded.");
+    } catch {
+      setLayoutMessage("Saved layout could not be read.");
+    }
+  };
+  return h("div", { className: "desk-chart kline-chart-card", style: { "--chart-height": height + "px" } },
     h("div", { className: "chart-tools" },
       hasCandles && h("div", { className: "chart-scale", role: "group", "aria-label": "Chart scale" },
         h(Button, { type: "button", "aria-pressed": scale === "price", onClick: () => setRequestedScale("price") }, "Price"),
@@ -535,16 +834,36 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       hasCandles && h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (e) => setMarkerMode(e.target.value) },
         h("option", { value: "both" }, "All trade markers"), h("option", { value: "pool" }, "Pool trades"),
         h("option", { value: "paper" }, "Paper trades"), h("option", { value: "none" }, "Hide markers")),
-      h("details", { className: "chart-details" }, h("summary", null, "Pool details"),
+      hasCandles && h("details", { className: "chart-details kline-indicators" },
+        h("summary", null, "Indicators"),
+        h("div", { className: "kline-option-list" },
+          indicatorOptions.map(([id, label]) => h("label", { key: id },
+            h("input", { type: "checkbox", checked: indicatorIds.includes(id),
+              onChange: () => setIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) }),
+            label)))),
+      hasCandles && h("details", { className: "chart-details kline-drawings" },
+        h("summary", null, "Drawings"),
+        h("div", { className: "kline-drawing-tools" },
+          h("label", { htmlFor: "kline-drawing-type" }, "Drawing"),
+          h("select", { id: "kline-drawing-type", value: drawingType, onChange: (e) => setDrawingType(e.target.value) },
+            overlays.map((name) => h("option", { key: name, value: name }, name))),
+          h("button", { type: "button", onClick: startDrawing }, "Start drawing"),
+          h("button", { type: "button", onClick: undoDrawing }, "Undo drawing"),
+          h("button", { type: "button", onClick: exportPng }, "Export PNG"),
+          h("button", { type: "button", onClick: saveLayout }, "Save layout"),
+          h("button", { type: "button", onClick: loadLayout }, "Load layout"),
+          h("button", { type: "button", onClick: clearDrawings }, "Clear drawings"))),
+      layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage),
+      hasCandles && h("details", { className: "chart-details" }, h("summary", null, "Pool details"),
         h("div", null, h("dl", null,
           [["Pool price", price(quote.price)], ["Market cap", compactUsd(quote.market_cap)], ["FDV", compactUsd(quote.fdv)],
             ["Liquidity", compactUsd(quote.liquidity)], ["24h volume", compactUsd(quote.volume_24h)]].map(
               ([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
           h("small", null, detail?.quote_at ? (detail.quote_stale ? "Delayed · " : "") + time(detail.quote_at) + " WAT" :
             detail?.quote_stale ? "Quote unavailable" : "Loading quote…")))),
-    hasCandles && h("div", { key: scale, ref: host, role: "group",
-      "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
-    !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "OpenCharts assets are unavailable."),
+    hasCandles && h("div", { ref: host, className: "kline-chart-host",
+      role: "img", "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
+    !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "KLineCharts assets are unavailable."),
     hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
       "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
       title: "Drag to resize. Use arrow keys when focused.",
@@ -566,9 +885,22 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
       markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
       scale === "market-cap" && h("span", null, "Estimated cap · Latest implied supply applied to all candles"),
-      h("span", null, "OpenCharts · UTC"),
-      h("a", { href: "https://www.tradingview.com/", target: "_blank", rel: "noopener noreferrer" }, "TradingView"),
-      h("a", { href: "/vendor/opencharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")));
+      h("span", null, "KLineCharts · Apache-2.0 · UTC"),
+      h("a", { href: "/vendor/klinecharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")),
+    hasCandles && h("details", { className: "kline-data" },
+      h("summary", null, "OHLCV data"),
+      h("div", { className: "kline-table-wrap" },
+        h("table", { className: "kline-table" },
+          h("caption", null, "Raw pool candles. The Market Cap scale applies the latest implied supply to prices; volume is unchanged."),
+          h("thead", null, h("tr", null,
+            ["Time (UTC)", "Open", "High", "Low", "Close", "Volume"].map((name) => h("th", { key: name }, name)))),
+          h("tbody", null, candles.slice(-20).reverse().map((candle, index) => h("tr", { key: candle[0] + ":" + index },
+            h("td", null, utcTime(candle[0])),
+            h("td", null, price(candle[1])), h("td", null, price(candle[2])),
+            h("td", null, price(candle[3])), h("td", null, price(candle[4])),
+            h("td", null, candle[5].toLocaleString()))))))),
+    hasCandles && h("p", { className: "kline-note", role: "note" },
+      "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features."));
 }
 
 function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
@@ -628,7 +960,7 @@ function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
           detail.trades_stale ? "Pool trades are temporarily unavailable." : "No recent swaps reported for this pool."));
 }
 
-function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel }) {
+function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel, notify }) {
   const [requestedScale, setRequestedScale] = useState("price");
   const [height, setHeight] = useState(() => {
     try {
@@ -660,7 +992,8 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
             (open.includes(r.id) ? " · Paper position open" : "")))),
         h("div", { className: "chart-intervals", "aria-label": "Candle interval" },
           [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
-            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m")))),
+            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
+        h(Button, { type: "button", onClick: () => { setHeight(CHART_DEFAULT); notify("success", "Chart pane size restored."); } }, "Reset pane size")),
       h("div", { className: "chart-summary" },
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open"),
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
@@ -869,7 +1202,7 @@ function initialTheme() {
   } catch { return "dark"; }
 }
 
-function PaperRisk({ network, label, settings, update }) {
+function PaperRisk({ network, label, settings, update, notify }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -890,7 +1223,8 @@ function PaperRisk({ network, label, settings, update }) {
       update(network, values);
       setRevision(value => value + 1);
       setMessage(Object.keys(values).length ? "Paper risk saved." : "Default paper risk restored.");
-    } catch (error) { setMessage(error.message); }
+      notify("success", Object.keys(values).length ? "Paper risk settings saved." : "Default settings restored.");
+    } catch (error) { setMessage(error.message); notify("error", error.message, { persistent: true }); }
     finally { setBusy(false); }
   }
 
@@ -945,6 +1279,80 @@ function App({ onSignOut }) {
   }, [theme, preference]);
   const [data, setData] = useState(null);
   const [failure, setFailure] = useState(false);
+  const [noticePrefs, setNoticePrefs] = useState(readNoticePrefs);
+  const [notices, setNotices] = useState([]);
+  const [noticeHistory, setNoticeHistory] = useState(readNoticeHistory);
+  const outageRef = useRef({ dashboard: false, chart: false });
+  const botAttentionRef = useRef(false);
+  const walletStateRef = useRef({ accounts: [], chain: "" });
+  const notify = (kind, message, options = {}) => {
+    const id = options.id || crypto.randomUUID();
+    const item = { id, kind, message, action: options.action || null, persistent: Boolean(options.persistent), createdAt: Date.now() };
+    setNotices(previous => [item, ...previous.filter(row => row.id !== id)].slice(0, 5));
+    if (options.history) setNoticeHistory(previous => {
+      const next = [{ ...item }, ...previous.filter(row => row.id !== id)].slice(0, 50);
+      try { localStorage.setItem(NOTICE_HISTORY_KEY, JSON.stringify(next)); } catch { /* Optional persistence. */ }
+      return next;
+    });
+    if (!item.persistent) window.setTimeout(() => setNotices(previous => previous.filter(row => row.id !== id)), 5000);
+    return id;
+  };
+  useEffect(() => {
+    try { localStorage.setItem(NOTICE_PREFS_KEY, JSON.stringify(noticePrefs)); } catch { /* Optional persistence. */ }
+  }, [noticePrefs]);
+  useEffect(() => {
+    const provider = window.ethereum;
+    if (!provider?.on || !noticePrefs.wallet) return;
+    let active = true;
+    provider.request?.({ method: "eth_accounts" }).then(accounts => {
+      if (active) walletStateRef.current.accounts = accounts || [];
+    }).catch(() => {});
+    provider.request?.({ method: "eth_chainId" }).then(chain => {
+      if (active) walletStateRef.current.chain = chain;
+    }).catch(() => {});
+    const accountsChanged = accounts => {
+      const previous = walletStateRef.current.accounts;
+      walletStateRef.current.accounts = accounts || [];
+      if (!previous.length && accounts?.length) {
+        provider.request?.({ method: "eth_chainId" }).then(chain => notify("success", "Wallet connected to " +
+          (chain === "0x1" ? "Ethereum" : chain === "0x2105" ? "Base" : "your network"))).catch(() => notify("success", "Wallet connected"));
+      }
+      if (previous.length && !accounts?.length) notify("neutral", "Wallet disconnected.");
+    };
+    const chainChanged = chain => {
+      const previous = walletStateRef.current.chain;
+      walletStateRef.current.chain = chain;
+      if (previous && previous !== chain) notify("success", "Wallet connected to " +
+        (chain === "0x1" ? "Ethereum" : chain === "0x2105" ? "Base" : "the selected network"));
+    };
+    provider.on("accountsChanged", accountsChanged);
+    provider.on("chainChanged", chainChanged);
+    const walletEvent = event => {
+      const detail = event.detail || {};
+      if (detail.type === "switch-failed") notify("error", "Network switch failed. Open your wallet and retry the switch.", { persistent: true });
+      else if (detail.type === "signature-declined") notify("neutral", "Signature declined. Transfer canceled.");
+      else if (detail.type === "transaction") {
+        const hash = detail.hash;
+        const explorer = detail.explorer || "https://etherscan.io/tx/";
+        const href = hash ? explorer + encodeURIComponent(hash) : null;
+        const id = "tx:" + (hash || detail.id || crypto.randomUUID());
+        if (detail.status === "submitted") notify("pending", "Transfer submitted. Waiting for confirmation.",
+          { id, persistent: true, action: href && { href, external: true, label: "View transaction" } });
+        if (["confirmed", "failed"].includes(detail.status)) notify(detail.status === "confirmed" ? "success" : "error",
+          detail.status === "confirmed" ? "Transfer confirmed." : "Transfer failed.",
+          { id, history: true, persistent: detail.status === "failed", action: href && { href, external: true, label: "View transaction" } });
+      }
+    };
+    window.addEventListener("desk:wallet", walletEvent);
+    return () => {
+      active = false;
+      provider.removeListener?.("accountsChanged", accountsChanged);
+      provider.removeListener?.("chainChanged", chainChanged);
+      window.removeEventListener("desk:wallet", walletEvent);
+    };
+  }, [noticePrefs.wallet]);
+  const [exitBusy, setExitBusy] = useState(false);
+  const [exitMessage, setExitMessage] = useState("");
   useEffect(() => {
     let active = true;
     let timer;
@@ -985,6 +1393,74 @@ function App({ onSignOut }) {
     (book?.events || []).filter(event => event.pool === pool).map(event => ({ ...event, action: event.side }));
   const feedReady = solana ? info.connected : book?.source_ok && info.now - book.observed_at <= 300;
   const feedBadge = failure ? "Reconnecting" : feedReady ? "Feed live" : "Feed waiting";
+  const footerValue = solana ? money(info.balance?.equity_usd ?? info.starting_cash) : money(book?.cash);
+  const footerStatus = networkLabel + " · " + feedBadge;
+  useEffect(() => {
+    if (!noticePrefs.live) {
+      outageRef.current.dashboard = false;
+      outageRef.current.chart = false;
+      setNotices(previous => previous.filter(item => !["outage:dashboard", "outage:chart"].includes(item.id)));
+      return;
+    }
+    const disconnected = Boolean(data) && (failure || !feedReady);
+    if (disconnected && !outageRef.current.dashboard) {
+      outageRef.current.dashboard = true;
+      notify("error", "Live data interrupted. Reconnecting…", { id: "outage:dashboard", persistent: true });
+    } else if (!disconnected && outageRef.current.dashboard) {
+      outageRef.current.dashboard = false;
+      notify("success", "Live data restored", { id: "outage:dashboard" });
+    }
+    const chartDown = Boolean(chart?.stale);
+    if (chartDown && !outageRef.current.chart) {
+      outageRef.current.chart = true;
+      notify("error", "Chart data interrupted. Reconnecting…", { id: "outage:chart", persistent: true });
+    } else if (!chartDown && outageRef.current.chart) {
+      outageRef.current.chart = false;
+      notify("success", "Live data restored", { id: "outage:chart" });
+    }
+  }, [data, failure, feedReady, chart?.stale, noticePrefs.live]);
+  useEffect(() => {
+    if (!noticePrefs.bot) {
+      botAttentionRef.current = false;
+      setNotices(previous => previous.filter(item => item.id !== "bot:attention"));
+      return;
+    }
+    const workers = data?.workers || {};
+    const attention = Boolean(data && (workers.desk === "Error" || workers.scanner === "Error" ||
+      /trading paused|permission expired/i.test(String(data.readiness || ""))));
+    if (attention && !botAttentionRef.current) notify("error",
+      /permission expired/i.test(String(data?.readiness || "")) ? "Trading paused. Session permission expired." : "Trading paused. Bot needs attention.",
+      { id: "bot:attention", persistent: true, history: true, action: { href: "#workers", label: "Open bot" } });
+    if (!attention && botAttentionRef.current) setNotices(previous => previous.filter(item => item.id !== "bot:attention"));
+    botAttentionRef.current = attention;
+  }, [data, noticePrefs.bot]);
+  useEffect(() => {
+    const crossed = event => {
+      if (!noticePrefs.watchlist) return;
+      const detail = event.detail || {};
+      if (!detail.crossed) return;
+      notify("success", "A watched pool crossed your liquidity threshold", {
+        id: "watch:" + (detail.pool || crypto.randomUUID()),
+        action: detail.href ? { href: detail.href, external: true, label: "Open pool" } : null,
+      });
+    };
+    window.addEventListener("desk:watch-pool", crossed);
+    return () => window.removeEventListener("desk:watch-pool", crossed);
+  }, [noticePrefs.watchlist]);
+  async function exitPosition(networkId, openPosition) {
+    if (!window.confirm(`Close the ${openPosition.name} paper position at its last observed mark (${price(openPosition.mark)})?`)) return;
+    setExitBusy(true); setExitMessage("");
+    try {
+      const response = await apiFetch("/api/paper-position/exit", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ network: networkId, confirm: true }) });
+      if (!response.ok) throw new Error("The paper position could not be closed. Refresh and try again.");
+      setExitMessage("Paper position closed at its last observed mark.");
+      const refreshed = await apiFetch("/api/dashboard", { cache: "no-store" });
+      if (refreshed.ok) setData(await refreshed.json());
+    } catch (error) { setExitMessage(error.message || "The paper position could not be closed."); }
+    finally { setExitBusy(false); }
+  }
   return h("div", { className: "desk-shell" },
     h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
     h("aside", { className: "sidebar" },
@@ -1006,8 +1482,9 @@ function App({ onSignOut }) {
         h(Menubar, { className: "header-badges", role: "group", "aria-label": "Desk controls" },
           h(Status, { status: failure ? "offline" : feedReady ? "online" : "maintenance" }, feedBadge),
           h(ThemeSwitcher, { value: preference, onChange: setPreference }),
-          h(PushPreferences),
+          h(NotificationCenter, { prefs: noticePrefs, setPrefs: setNoticePrefs, toasts: notices, setToasts: setNotices, history: noticeHistory }),
           h(Button, { type: "button", onClick: onSignOut }, "Sign out"))),
+      exitMessage && h(Toast, { role: "status" }, exitMessage),
       !data && !failure && h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Loading desk"),
       failure && h(Toast, { role: "status" }, "The desk is reconnecting. Readings may be stale."),
       h("section", { id: "coin-feed", className: "market-workspace", "aria-label": "Markets" },
@@ -1015,7 +1492,7 @@ function App({ onSignOut }) {
         h("div", { className: "network-switcher", role: "group", "aria-label": "Network" },
           NETWORKS.map(([id, label]) => h(Button, { key: id, type: "button", "aria-pressed": network === id,
             onClick: () => selectNetwork(id) }, label))),
-        info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {},
+        info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
           update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }),
         solana ? h("section", { className: "chart-grid", "aria-label": "Equity and market signals" },
           h(EquityChart, { points: info.points, starting: data ? info.starting_cash : null }),
@@ -1026,13 +1503,20 @@ function App({ onSignOut }) {
               detail: book?.observed_at ? "Last scan " + time(book.observed_at) + " WAT" : "Waiting for scan", icon: "radar" }),
             h(Metric, { label: "Position", value: position ? "Open" : "Flat", detail: position?.name || "No open position", icon: "activity" })),
         solana ? h(CoinFeed, { rows: info.rows, lastRefresh: info.now, choose }) :
-          h(ChainPools, { network, book, now: info.now, choose }),
+          h(ChainPools, { network, book, now: info.now, choose, onExit: exitPosition, exiting: exitBusy }),
         h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
-          events, network, networkLabel }),
+          events, network, networkLabel, notify }),
         solana && h(WorkerActivity, { data: info, chart, coin, disconnected: failure }),
         solana && h(ScreeningHistory, { rows: info.screening_history || [] }),
         h(MessageScroller, { tabIndex: 0, role: "region", "aria-label": "Decision history" },
           solana ? h(Decisions, { events: info.events }) : h(ChainFills, { network, events: book?.events || [] })))),
+    h("footer", { className: "desk-footer" },
+      h("div", { className: "desk-footer-inner" },
+        h("div", { className: "paper-balance", title: solana ? "Simulated Solana session equity" : "Simulated " + networkLabel + " cash" },
+          h("span", null, solana ? "Paper equity" : "Paper cash"), h("output", null, footerValue)),
+        h("div", { className: "footer-health" },
+          position && h("span", { className: "footer-position" }, position.name + " · Position open"),
+          h("span", { className: "pill " + (feedReady && !failure ? "good" : "") , role: "status" }, footerStatus)))),
     h(DeskChat));
 
 }

@@ -5,6 +5,17 @@ const { Card, CardHeader, CardTitle, CardDescription, CardContent, Badge, Button
   MessageScroller, Message, Bubble, PromptInput, Toast, Spinner, Marker, Direction, ThemeSwitcher, Status } = deskUI;
 const API_ORIGIN = window.overnightDeskConfig.apiOrigin;
 let sessionAuthorization;
+const SESSION_AUTHORIZATION_KEY = "overnight-desk-session-authorization";
+function readSessionAuthorization() {
+  try { return sessionStorage.getItem(SESSION_AUTHORIZATION_KEY); }
+  catch { return null; }
+}
+function persistSessionAuthorization(value) {
+  try {
+    if (value) sessionStorage.setItem(SESSION_AUTHORIZATION_KEY, value);
+    else sessionStorage.removeItem(SESSION_AUTHORIZATION_KEY);
+  } catch { /* Private mode or storage disabled. */ }
+}
 function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers);
   headers.set("Authorization", sessionAuthorization);
@@ -77,7 +88,9 @@ function ChainSwitcher({ network, select }) {
       key: id, type: "button", className: "chain-button",
       "aria-pressed": network === id, title: label, "aria-label": label,
       onClick: () => select(id),
-    }, h(Icon, { name: id, size: 15 }), h("span", { className: "chain-label" }, label))));
+    }, h("img", { className: "chain-icon", src: CHAIN_IMAGES[id], alt: "", width: 14, height: 14,
+        loading: "eager", decoding: "async", "aria-hidden": true }),
+      h("span", { className: "chain-label" }, label))));
 }
 
 function EquityChart({ points, starting }) {
@@ -378,8 +391,16 @@ function NotificationCenter({ prefs, setPrefs, toasts, setToasts, history }) {
         h(Button, { type: "button", onClick: () => dismiss(item.id), "aria-label": "Dismiss notification" }, "×")))));
 }
 
-const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB Chain"], ["eth", "Ethereum"],
-  ["robinhood", "Robinhood Chain"], ["elysium", "Elysium"]];
+const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB"], ["eth", "Ethereum"],
+  ["robinhood", "Robinhood"], ["elysium", "Elysium"]];
+const CHAIN_IMAGES = {
+  solana: "https://coin-images.coingecko.com/asset_platforms/images/5/large/solana.png?1706606708",
+  base: "https://coin-images.coingecko.com/asset_platforms/images/131/large/base.png?1759905869",
+  bsc: "https://coin-images.coingecko.com/asset_platforms/images/1/large/bnb_smart_chain.png?1706606721",
+  eth: "https://coin-images.coingecko.com/asset_platforms/images/279/large/ethereum.png?1706606803",
+  robinhood: "https://coin-images.coingecko.com/asset_platforms/images/102132299/large/robinhood.png?1782921203",
+  elysium: "https://coin-images.coingecko.com/asset_platforms/images/303/large/elysium.jpeg?1724915402",
+};
 const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", eth: "https://etherscan.io",
   bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com" };
 const poolURL = (network, pool) => "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(pool);
@@ -943,9 +964,11 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
           h(Button, { type: "button", onClick: () => { setHeight(CHART_DEFAULT); notify?.( "success", "Chart pane size restored."); } }, "Reset size"),
           h(Button, { type: "button", onClick: exportPng }, "PNG"))),
         layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage),
-        hasCandles && h("div", { ref: host, className: "kline-chart-host",
-          role: "img", "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
-        !hasCandles && h("p", { className: "empty", role: "status" }, library ? emptyMessage : "KLineCharts assets are unavailable."),
+        h("div", { ref: host, className: "kline-chart-host" + (hasCandles ? "" : " kline-chart-host--empty"),
+          role: hasCandles ? "img" : "status",
+          "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
+        !hasCandles && h("span", { className: "kline-chart-loading" },
+          library ? emptyMessage : "KLineCharts assets are unavailable."),
         hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
           "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
           title: "Drag to resize. Use arrow keys when focused.",
@@ -1579,11 +1602,9 @@ function App({ onSignOut }) {
     (book?.events || []).filter(event => event.pool === pool).map(event => ({ ...event, action: event.side }));
   const feedReady = solana ? info.connected : book?.source_ok && info.now - book.observed_at <= 300;
   const feedBadge = failure ? "Reconnecting" : feedReady ? "Feed live" : "Feed waiting";
-  const footerValue = solana ? money(info.balance?.equity_usd ?? info.starting_cash) : money(book?.cash);
-  const footerStatus = networkLabel + " · " + feedBadge;
-  const openCount = open.length;
   const positionValue = position ? Number(position.units || 0) * Number(position.mark || 0) : 0;
   const portfolioValue = solana ? Number(info.balance?.equity_usd ?? info.starting_cash ?? 0) : Number(book?.cash || 0) + positionValue;
+  const openCount = open.length;
   const poolCount = solana ? (info.rows || []).length : (book?.rows || []).length;
   const lastScan = solana ? info.scan_observed_at : book?.observed_at;
   const positionName = position ? position.name : open[0] || null;
@@ -1683,13 +1704,6 @@ function App({ onSignOut }) {
               info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
                 update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }))),
           h(DeskFeed, { solana, info, book, coin, detail, chart, network, failure, onExit: exitPosition, exiting: exitBusy, choose }))),
-    h("footer", { className: "desk-footer" },
-      h("div", { className: "desk-footer-inner" },
-        h("div", { className: "paper-balance", title: solana ? "Simulated Solana session equity" : "Simulated " + networkLabel + " cash" },
-          h("span", null, solana ? "Paper equity" : "Paper cash"), h("output", null, footerValue)),
-        h("div", { className: "footer-health" },
-          position && h("span", { className: "footer-position" }, position.name + " · Position open"),
-          h("span", { className: "pill " + (feedReady && !failure ? "good" : "") , role: "status" }, footerStatus)))),
     h(DeskChat));
 
 }
@@ -1699,7 +1713,31 @@ function DeskAccess() {
   const [authenticated, grant] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  if (authenticated) return h(App, { onSignOut: () => { sessionAuthorization = undefined; grant(false); } });
+  const [booting, setBooting] = useState(Boolean(readSessionAuthorization()));
+  useEffect(() => {
+    const stored = readSessionAuthorization();
+    if (!stored) { setBooting(false); return; }
+    sessionAuthorization = stored;
+    let active = true;
+    apiFetch("/api/dashboard", { cache: "no-store" }).then(response => {
+      if (!active) return;
+      if (response.ok) grant(true);
+      else {
+        sessionAuthorization = undefined;
+        persistSessionAuthorization(null);
+        setError("Your desk session has expired. Sign in again.");
+      }
+      setBooting(false);
+    }).catch(() => {
+      if (!active) return;
+      setBooting(false);
+      setError("The desk API could not be reached. Sign in again when it is available.");
+    });
+    return () => { active = false; };
+  }, []);
+  if (authenticated) return h(App, { onSignOut: () => { sessionAuthorization = undefined; persistSessionAuthorization(null); grant(false); } });
+  if (booting) return h("main", { className: "startup" },
+    h("p", { className: "desk-loading", role: "status" }, h(Spinner), "Restoring desk session…"));
   async function signIn(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -1710,12 +1748,21 @@ function DeskAccess() {
       const bytes = new TextEncoder().encode("desk:" + input.get("password"));
       sessionAuthorization = "Basic " + btoa(Array.from(bytes, (value) => String.fromCharCode(value)).join(""));
       const response = await apiFetch("/api/dashboard", { cache: "no-store" });
-      if (response.status === 401) setError("The desk password was rejected.");
-      else if (!response.ok) setError("The desk is temporarily unavailable.");
-      else grant(true);
-      if (!response.ok) sessionAuthorization = undefined;
+      if (response.status === 401) {
+        sessionAuthorization = undefined;
+        persistSessionAuthorization(null);
+        setError("The desk password was rejected.");
+      } else if (!response.ok) {
+        sessionAuthorization = undefined;
+        persistSessionAuthorization(null);
+        setError("The desk is temporarily unavailable.");
+      } else {
+        persistSessionAuthorization(sessionAuthorization);
+        grant(true);
+      }
     } catch {
       sessionAuthorization = undefined;
+      persistSessionAuthorization(null);
       setError("The desk API could not be reached.");
     } finally {
       form.reset();

@@ -613,10 +613,12 @@ body { background:var(--background); }
 .desk-notice.neutral { border-color:var(--border); }
 .manual-exit { margin-left:10px; color:var(--negative); border-color:color-mix(in srgb,var(--negative) 55%,var(--border)); }
 .trading-panel { border-radius:12px; }
-.trading-panel .card-header { height:44px; min-height:44px; padding:10px 14px; align-items:center; box-sizing:border-box; }
+.desk-chart-column .trading-panel { margin:0 0 14px; }
+.trading-panel .card-header { height:25px; min-height:25px; padding:2px 14px; align-items:center; box-sizing:border-box; }
+.trading-panel .card-header .card-description { margin-top:0; font-size:12px; line-height:18px; }
+.trading-panel .card-header .badge { min-height:20px; padding:2px 7px; font-size:10px; }
 .chart-header-right { display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0; flex-wrap:nowrap; }
 .chart-header-status { display:inline-flex; align-items:center; gap:8px; min-width:0; white-space:nowrap; }
-.trading-panel .card-header .card-description { margin-top:0; }
 .chart-header-status small { color:var(--muted); font-size:11px; line-height:18px; }
 .trading-panel .card-content { padding:10px 14px 14px; }
 

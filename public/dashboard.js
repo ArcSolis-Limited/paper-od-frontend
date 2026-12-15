@@ -634,7 +634,11 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
   const overlays = library?.getSupportedOverlays?.() || [];
   const indicatorOptions = klineIndicatorOptions(library);
   const markerList = klineMarkers(candles, interval, events, trades, markerMode, factor);
-  const dataSignature = candles.length + ":" + candles[0]?.[0] + ":" + candles.at(-1)[0] + ":" + candles.at(-1)[4] + ":" + factor;
+  const firstCandle = candles[0];
+  const lastCandle = candles.at(-1);
+  const dataSignature = candles.length
+    ? `${candles.length}:${firstCandle?.[0]}:${lastCandle?.[0]}:${lastCandle?.[4]}:${factor}`
+    : "empty";
 
   const applyIndicators = useCallback((chart, ids) => {
     if (!chart) return;

@@ -384,7 +384,6 @@ nav svg { color:#d591f5 }
 .feed-card { margin-bottom:8px; }
 .chart-summary { margin:12px 0 3px }.chart-summary small,.chart-legend { color:var(--muted); font-size:11px }
 .fomo-link,.chart-shortcut { display:inline-flex; align-items:center; gap:4px; color:#aeeef9; font-size:12px }
-.chart-provider-links { display:flex; flex-wrap:wrap; gap:8px 14px }
 .chart-shortcut { display:flex; width:max-content; margin-top:4px }
 
 .chart-tools,.activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
@@ -615,6 +614,10 @@ body { background:var(--background); }
 .manual-exit { margin-left:10px; color:var(--negative); border-color:color-mix(in srgb,var(--negative) 55%,var(--border)); }
 .trading-panel { border-radius:12px; }
 .trading-panel .card-header { height:44px; min-height:44px; padding:10px 14px; align-items:center; box-sizing:border-box; }
+.chart-header-right { display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0; flex-wrap:nowrap; }
+.chart-header-status { display:inline-flex; align-items:center; gap:8px; min-width:0; white-space:nowrap; }
+.trading-panel .card-header .card-description { margin-top:0; }
+.chart-header-status small { color:var(--muted); font-size:11px; line-height:18px; }
 .trading-panel .card-content { padding:10px 14px 14px; }
 
 .desk-chart { position:relative; padding:0 8px 8px; border:1px solid var(--border);
@@ -783,5 +786,5 @@ body { background:var(--background); }
 
 @media (max-width: 600px) {
   .trading-panel .card-header { height:auto; min-height:44px; padding:8px 12px; }
-  .chart-provider-links { gap:5px 10px; }
+  .chart-header-right { flex-wrap:wrap; justify-content:flex-start; }
 }

@@ -1059,8 +1059,8 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
   const fomoUrl = network === "solana" && coin && "https://fomo.family/tokens/solana/" + coin.mint;
   const trades = detail?.trades || [];
   return h(Card, { id: "trading-chart", className: "trading-panel" },
-    h(CardHeader, null, h("div", null, h(CardTitle, null, "Trading chart"),
-      h(CardDescription, null, networkLabel + " · USD · GeckoTerminal")),
+    h(CardHeader, null,
+      h("div", null, h(CardDescription, null, networkLabel + " · USD · GeckoTerminal")),
       h("div", { className: "chart-provider-links" },
         h("a", { className: "fomo-link", href: "https://openmarket.xyz/chart/",
           target: "_blank", rel: "noopener noreferrer" }, "Open OpenMarket ", h(Icon, { name: "arrow", size: 14 })),

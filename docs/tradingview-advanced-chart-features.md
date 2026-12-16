@@ -108,7 +108,7 @@ Status key: **Implemented** = present in the build; **Partial** = a reduced vers
 | Chart markers: pool trades | Implemented | Pool buy/sell counts are aggregated per candle/time and drawn as annotations. |
 | Chart markers: paper decisions/fills | Implemented | Paper BUY/SELL events are drawn as annotations; marker mode can show both, pool only, paper only, or hide. |
 | Crosshair, tooltip, coordinates | Implemented by KLineCharts | The library's crosshair/tooltip behavior is active in the chart host. |
-| Drawing tools (16 overlays) | Implemented | The Drawings panel lists KLineCharts overlays and starts a drawing; click/drag interactions are the library's. |
+| Drawing tools (16 overlays) | Implemented | The Drawings panel uses a left-side category rail (Lines, Channels, Fib, Shapes, Brush) and lists the 16 KLineCharts overlays; click/drag interactions are the library's. TradingView's Pitchfork/Gann families are not part of KLineCharts 10.1.1 and would need custom overlay registration. |
 | Drawing undo | Implemented | `Undo drawing` removes the most recent non-marker overlay. It is a single-step undo, not a full undo/redo stack. |
 | Drawing clear | Implemented | `Clear drawings` removes all non-marker overlays; paper markers are preserved. |
 | Drawing persistence | Not built | Drawings live in memory for the chart session; they are not saved in local storage or the backend. |

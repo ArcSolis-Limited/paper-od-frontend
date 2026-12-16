@@ -36,6 +36,19 @@ const icons = {
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   radar: "M12 12l7-7 M12 3a9 9 0 1 0 9 9 M12 7a5 5 0 1 0 5 5 M12 12h.01",
   activity: "M3 12h4l3-8 4 16 3-8h4",
+  zoomIn: "M12 5v14M5 12h14",
+  zoomOut: "M5 12h14",
+  fullscreen: "M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3",
+  download: "M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+  rotateCcw: "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5",
+  more: "M12 12h.01M19 12h.01M5 12h.01",
+  pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+  line: "M4 18 20 6M4 18h4M20 6h-4",
+  channel: "M4 7h16M4 12h16M4 17h16",
+  fib: "M4 20 20 4M8 20l12-16M12 20l8-16",
+  shape: "M4 4h16v16H4zM8 8h8v8H8z",
+  brush: "M4 20l4-1 10-10-3-3L5 16l-1 4zM14 6l4 4",
+  sliders: "M4 7h10M18 7h2M4 17h2m10 0h6M6 12h12",
   search: "M16 16l4 4 M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
   arrow: "M7 17L17 7 M7 7h10v10",
   shield: "M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10z M9 12l2 2 4-4",
@@ -592,6 +605,15 @@ const utcTime = (seconds) => new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC", day: "2-digit", month: "short", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
 }).format(seconds * 1000);
+const utcDateTime = (seconds) => new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC", day: "2-digit", month: "short", year: "numeric",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+}).format(seconds * 1000);
+const formatCompact = (value) => new Intl.NumberFormat("en-US", {
+  notation: "compact", maximumFractionDigits: 1
+}).format(Number(value));
+const priceValue = (value, digits) => value == null || !Number.isFinite(Number(value))
+  ? "—" : Number(value).toFixed(digits);
 
 const klineCandles = (candles, factor) => candles.map(([time, open, high, low, close, volume]) => ({
   timestamp: time * 1000,
@@ -668,6 +690,43 @@ const klineIndicatorOptions = (library) => {
   ]);
 };
 
+const DRAWING_CATEGORIES = [
+  { id: "lines", label: "Lines", icon: "line" },
+  { id: "channels", label: "Channels", icon: "channel" },
+  { id: "fib", label: "Fib", icon: "fib" },
+  { id: "shapes", label: "Shapes", icon: "shape" },
+  { id: "brush", label: "Brush", icon: "brush" },
+  { id: "other", label: "Other", icon: "line" }
+];
+const DRAWING_TOOL_CATEGORIES = {
+  segment: "lines", straightLine: "lines", rayLine: "lines",
+  horizontalStraightLine: "lines", horizontalRayLine: "lines",
+  verticalStraightLine: "lines", verticalRayLine: "lines",
+  horizontalSegment: "lines", verticalSegment: "lines",
+  priceLine: "lines",
+  parallelStraightLine: "channels", priceChannelLine: "channels",
+  fibonacciLine: "fib", simpleAnnotation: "shapes", simpleTag: "shapes",
+  brush: "brush"
+};
+const DRAWING_TOOL_LABELS = {
+  segment: "Trend line", straightLine: "Straight line", rayLine: "Ray",
+  horizontalStraightLine: "Horizontal line", horizontalRayLine: "Horizontal ray",
+  verticalStraightLine: "Vertical line", verticalRayLine: "Vertical ray",
+  priceLine: "Price line", parallelStraightLine: "Parallel line",
+  priceChannelLine: "Price channel", fibonacciLine: "Fib retracement",
+  simpleAnnotation: "Annotation", simpleTag: "Tag", brush: "Brush"
+};
+const drawingToolsFor = (overlayNames) => overlayNames.map((name) => {
+  const category = DRAWING_TOOL_CATEGORIES[name] || "other";
+  return {
+    id: name,
+    label: DRAWING_TOOL_LABELS[name] || name,
+    category,
+    icon: category === "channels" ? "channel" : category === "fib" ? "fib" :
+      category === "shapes" ? "shape" : category === "brush" ? "brush" : "line"
+  };
+});
+
 function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, detail, height, setHeight, emptyMessage, requestedScale, setRequestedScale, rows, choose, setInterval, selectedId }) {
   const drag = useRef(null);
   const host = useRef(null);
@@ -681,12 +740,22 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
   const [markerMode, setMarkerMode] = useState("both");
   const [indicatorIds, setIndicatorIds] = useState(["MA:overlay", "VOL:pane"]);
   const [drawingType, setDrawingType] = useState("segment");
+  const [drawingCategory, setDrawingCategory] = useState("lines");
   const [layoutMessage, setLayoutMessage] = useState("");
   const [symbolOpen, setSymbolOpen] = useState(false);
   const [symbolQuery, setSymbolQuery] = useState("");
   const [indicatorOpen, setIndicatorOpen] = useState(false);
   const [drawingOpen, setDrawingOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [hoverBar, setHoverBar] = useState(null);
+  const [drawingCount, setDrawingCount] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
   const [chartType, setChartType] = useState("candle");
+  useEffect(() => {
+    const handleFullscreenChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
   const symbolRows = rows || [];
   const filteredSymbols = symbolRows.filter((row) => {
     const text = symbolQuery.trim().toLowerCase();
@@ -701,6 +770,14 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
   const close = candles.at(-1)?.[4];
   const pipDigits = close > 0 ? Math.max(0, Math.min(19, 4 - Math.floor(Math.log10(close)))) : 8;
   const overlays = library?.getSupportedOverlays?.() || [];
+  const drawingTools = drawingToolsFor(overlays);
+  const drawingCategories = DRAWING_CATEGORIES.filter((category) =>
+    drawingTools.some((tool) => tool.category === category.id));
+  const activeDrawingCategory = DRAWING_CATEGORIES.some((category) =>
+    category.id === drawingCategory && drawingTools.some((tool) => tool.category === category.id))
+    ? drawingCategory
+    : "lines";
+  const visibleDrawingTools = drawingTools.filter((tool) => tool.category === activeDrawingCategory);
   const indicatorOptions = klineIndicatorOptions(library);
   const markerList = klineMarkers(candles, interval, events, trades, markerMode, factor);
   const firstCandle = candles[0];
@@ -748,6 +825,15 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
     }
   }, []);
 
+  const refreshDrawingCount = useCallback(() => {
+    const chart = instance.current;
+    if (!chart) {
+      setDrawingCount(0);
+      return;
+    }
+    setDrawingCount(chart.getOverlays().filter((overlay) => overlay.groupId !== "paper-markers").length);
+  }, []);
+
   useEffect(() => {
     if (!hasCandles || !library || !host.current) return;
     const chart = library.init(host.current, {
@@ -772,11 +858,30 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
     chart.setStyles(theme === "dark" ? "dark" : "light");
     applyIndicators(chart, indicatorIds);
     applyMarkers(chart, markerList);
+    refreshDrawingCount();
+    setHoverBar(null);
+    const handleCrosshair = (data) => {
+      const bar = data?.kLineData;
+      if (!bar) {
+        setHoverBar(null);
+        return;
+      }
+      setHoverBar({
+        timestamp: bar.timestamp,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        volume: bar.volume ?? 0
+      });
+    };
+    chart.subscribeAction("onCrosshairChange", handleCrosshair);
     const observer = new ResizeObserver(() => chart.resize());
     observer.observe(host.current);
     return () => {
       observer.disconnect();
       barCallback.current = null;
+      chart.unsubscribeAction("onCrosshairChange", handleCrosshair);
       for (const id of markerIds.current) chart.removeOverlay(id);
       markerIds.current = [];
       library.dispose(host.current);
@@ -785,7 +890,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
     };
     // Initialise for the selected symbol/interval/scale. Feed updates are patched below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [library, hasCandles, symbol, interval, scale, applyIndicators, applyMarkers]);
+  }, [library, hasCandles, symbol, interval, scale, applyIndicators, applyMarkers, refreshDrawingCount]);
 
   useEffect(() => {
     if (!hasCandles || !instance.current) return;
@@ -841,13 +946,55 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
   }, [chartType, theme, hasCandles]);
 
   const resize = (next) => setHeight(Math.min(CHART_MAX, Math.max(CHART_MIN, Math.round(next))));
-  const startDrawing = () => instance.current?.createOverlay(drawingType);
+  const resetView = () => {
+    instance.current?.resetData();
+    setHoverBar(null);
+    setLayoutMessage("Chart view reset to the latest data.");
+  };
+  const toggleFullscreen = async () => {
+    const element = host.current?.closest(".desk-chart") || host.current;
+    if (!element) return;
+    try {
+      if (!document.fullscreenElement) await element.requestFullscreen?.();
+      else await document.exitFullscreen?.();
+    } catch {
+      setLayoutMessage("Fullscreen is not available in this browser.");
+    }
+  };
+  const toggleIndicator = () => {
+    setMoreOpen(false);
+    setDrawingOpen(false);
+    setIndicatorOpen((open) => !open);
+  };
+  const toggleDrawing = () => {
+    setMoreOpen(false);
+    setIndicatorOpen(false);
+    setDrawingOpen((open) => !open);
+  };
+  const toggleMore = () => {
+    setIndicatorOpen(false);
+    setDrawingOpen(false);
+    setMoreOpen((open) => !open);
+  };
+  const startDrawing = (toolId = drawingType) => {
+    const id = instance.current?.createOverlay(toolId);
+    if (id) {
+      refreshDrawingCount();
+      setLayoutMessage("Drawing tool selected.");
+    }
+  };
+  const selectDrawingTool = (tool) => {
+    setDrawingCategory(tool.category);
+    setDrawingType(tool.id);
+    startDrawing(tool.id);
+  };
   const clearDrawings = () => {
     const chart = instance.current;
     if (!chart) return;
     for (const overlay of chart.getOverlays()) {
       if (overlay.groupId !== "paper-markers") chart.removeOverlay(overlay.id);
     }
+    refreshDrawingCount();
     setLayoutMessage("Drawings cleared.");
   };
   const undoDrawing = () => {
@@ -859,6 +1006,7 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       return;
     }
     chart.removeOverlay(drawing.id);
+    refreshDrawingCount();
     setLayoutMessage("Last drawing removed.");
   };
   const exportPng = () => {
@@ -906,123 +1054,201 @@ function OpenChartsPlot({ candles, interval, events, trades, theme, symbol, deta
       setLayoutMessage("Saved layout could not be read.");
     }
   };
-  return h("div", { className: "desk-chart kline-chart-card", style: { "--chart-height": height + "px" } },
-      h("div", { className: "chart-toolbar chart-toolbar--main" },
-        h("div", { className: "chart-symbol-menu" },
-          h("button", {
-            type: "button", className: "chart-symbol-button",
-            "aria-expanded": symbolOpen, "aria-haspopup": "listbox",
-            onClick: () => setSymbolOpen((open) => !open),
-          }, h(Icon, { name: "search", size: 14 }), h("span", null, symbol),
-            h(Icon, { name: "arrow", size: 12 })),
-          symbolOpen && h("div", { className: "chart-popover chart-symbol-popover", role: "listbox", "aria-label": "Select a symbol" },
-            h(Input, {
-              autoFocus: true, type: "search", placeholder: "Search symbol or pool",
-              "aria-label": "Search symbols", value: symbolQuery,
-              onChange: (event) => setSymbolQuery(event.target.value),
-            }),
-            filteredSymbols.slice(0, 40).map((row) => h("button", {
-              key: row.id, type: "button", role: "option",
-              "aria-selected": row.id === (selectedId || ""),
-              className: "chart-symbol-option",
-              onClick: () => { choose(row.id); setSymbolOpen(false); setSymbolQuery(""); },
-            }, h("span", { className: "chart-symbol-name" }, row.symbol || row.name || shorten(row.mint || row.pool)),
-              h("small", null, row.name || row.symbol || shorten(row.mint || row.pool)))),
-            !filteredSymbols.length && h("p", { className: "empty" }, "No symbols match that search."),
-            h("button", { type: "button", className: "button chart-popover-close", onClick: () => setSymbolOpen(false) }, "Close"))),
-        h("div", { className: "chart-intervals", role: "group", "aria-label": "Candle interval" },
-          [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
-            onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
-        hasCandles && h("div", { className: "chart-scale", role: "group", "aria-label": "Chart scale" },
-          h(Button, { type: "button", "aria-pressed": scale === "price", onClick: () => setRequestedScale("price") }, "Price"),
-          h(Button, { type: "button", disabled: !capAvailable, "aria-pressed": scale === "market-cap",
-            onClick: () => setRequestedScale("market-cap"),
-            title: capAvailable ? "Estimated using the latest implied supply" : "Waiting for a fresh market cap and price quote" },
-            "Market Cap")),
-        hasCandles && h("label", { className: "chart-marker-label" }, "Markers",
-          h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (event) => setMarkerMode(event.target.value) },
-            h("option", { value: "both" }, "All"), h("option", { value: "pool" }, "Pool"),
-            h("option", { value: "paper" }, "Paper"), h("option", { value: "none" }, "Hide"))),
-        h("label", { className: "chart-type-label" }, "Type",
-          h("select", { "aria-label": "Chart type", value: chartType, onChange: (event) => setChartType(event.target.value) },
-            h("option", { value: "candle" }, "Candles"), h("option", { value: "area" }, "Area"))),
-        h("div", { className: "chart-toolbar-actions" },
-          h("button", { type: "button", className: "button",
-            "aria-expanded": indicatorOpen, onClick: () => setIndicatorOpen((open) => !open) },
-            h(Icon, { name: "activity", size: 13 }), "Indicators"),
-          indicatorOpen && h("div", { className: "chart-popover chart-indicators-popover" },
-            h("div", { className: "chart-popover-head" }, h("strong", null, "Indicators"),
-              h("button", { type: "button", className: "button", onClick: () => setIndicatorOpen(false) }, "Done")),
-            h("div", { className: "kline-option-list" },
-              indicatorOptions.map(([id, label]) => h("label", { key: id },
-                h("input", { type: "checkbox", checked: indicatorIds.includes(id),
-                  onChange: () => setIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) }),
-                label))),
-            h("div", { className: "chart-popover-foot" }, h("span", null, "Pane indicators add a pane below the chart."))),
-          h("button", { type: "button", className: "button",
-            "aria-expanded": drawingOpen, onClick: () => setDrawingOpen((open) => !open) },
-            h(Icon, { name: "activity", size: 13 }), "Drawings"),
-          drawingOpen && h("div", { className: "chart-popover chart-drawings-popover" },
-            h("div", { className: "chart-popover-head" }, h("strong", null, "Drawings"),
-              h("button", { type: "button", className: "button", onClick: () => setDrawingOpen(false) }, "Done")),
-            h("label", { htmlFor: "chart-drawing-type" }, "Drawing"),
-            h("select", { id: "chart-drawing-type", value: drawingType, onChange: (event) => setDrawingType(event.target.value) },
-              overlays.map((name) => h("option", { key: name, value: name }, name))),
-            h("div", { className: "chart-drawing-actions" },
-              h(Button, { type: "button", onClick: startDrawing }, "Start drawing"),
-              h(Button, { type: "button", onClick: undoDrawing }, "Undo"),
-              h(Button, { type: "button", onClick: clearDrawings }, "Clear"),
-              h(Button, { type: "button", onClick: exportPng }, "PNG")),
-            h("div", { className: "chart-drawing-actions" },
-              h(Button, { type: "button", onClick: saveLayout }, "Save layout"),
-              h(Button, { type: "button", onClick: loadLayout }, "Load layout")),
+  const resetPaneSize = () => {
+      setHeight(CHART_DEFAULT);
+      notify?.("success", "Chart pane size restored.");
+    };
+    const statusCandle = hoverBar || (lastCandle
+      ? { timestamp: lastCandle[0] * 1000, open: lastCandle[1], high: lastCandle[2], low: lastCandle[3], close: lastCandle[4], volume: lastCandle[5] }
+      : null);
+    const statusChange = statusCandle?.open ? ((statusCandle.close / statusCandle.open) - 1) * 100 : null;
+    return h("div", { className: "desk-chart kline-chart-card", style: { "--chart-height": height + "px" } },
+        h("div", { className: "chart-toolbar chart-toolbar--main", role: "group", "aria-label": "Chart tools" },
+          h("div", { className: "chart-toolbar-left" },
+            h("div", { className: "chart-symbol-menu" },
+              h("button", {
+                type: "button", className: "chart-symbol-button",
+                "aria-expanded": symbolOpen, "aria-haspopup": "listbox",
+                onClick: () => setSymbolOpen((open) => !open),
+              }, h(Icon, { name: "search", size: 14 }), h("span", null, symbol),
+                h(Icon, { name: "arrow", size: 12 })),
+              symbolOpen && h("div", { className: "chart-popover chart-symbol-popover", role: "listbox", "aria-label": "Select a symbol" },
+                h(Input, {
+                  autoFocus: true, type: "search", placeholder: "Search symbol or pool",
+                  "aria-label": "Search symbols", value: symbolQuery,
+                  onChange: (event) => setSymbolQuery(event.target.value),
+                }),
+                filteredSymbols.slice(0, 40).map((row) => h("button", {
+                  key: row.id, type: "button", role: "option",
+                  "aria-selected": row.id === (selectedId || ""),
+                  className: "chart-symbol-option",
+                  onClick: () => { choose(row.id); setSymbolOpen(false); setSymbolQuery(""); },
+                }, h("span", { className: "chart-symbol-name" }, row.symbol || row.name || shorten(row.mint || row.pool)),
+                  h("small", null, row.name || row.symbol || shorten(row.mint || row.pool)))),
+                !filteredSymbols.length && h("p", { className: "empty" }, "No symbols match that search."),
+                h("button", { type: "button", className: "button chart-popover-close", onClick: () => setSymbolOpen(false) }, "Close"))),
+            h("div", { className: "chart-intervals", role: "group", "aria-label": "Candle interval" },
+              [1, 5, 15, 60].map((n) => h(Button, { key: n, type: "button", "aria-pressed": interval === n,
+                onClick: () => setInterval(n) }, n === 60 ? "1h" : n + "m"))),
+            hasCandles && h("div", { className: "chart-scale", role: "group", "aria-label": "Chart scale" },
+              h(Button, { type: "button", "aria-pressed": scale === "price", onClick: () => setRequestedScale("price") }, "Price"),
+              h(Button, { type: "button", disabled: !capAvailable, "aria-pressed": scale === "market-cap",
+                onClick: () => setRequestedScale("market-cap"),
+                title: capAvailable ? "Estimated using the latest implied supply" : "Waiting for a fresh market cap and price quote" },
+                "Market Cap")),
+            hasCandles && h("label", { className: "chart-marker-label" },
+              h("span", { className: "chart-label-text" }, "Markers"),
+              h("select", { "aria-label": "Trade markers", value: markerMode, onChange: (event) => setMarkerMode(event.target.value) },
+                h("option", { value: "both" }, "All"), h("option", { value: "pool" }, "Pool"),
+                h("option", { value: "paper" }, "Paper"), h("option", { value: "none" }, "Hide"))),
+            hasCandles && h("label", { className: "chart-type-label" },
+              h("span", { className: "chart-label-text" }, "Type"),
+              h("select", { "aria-label": "Chart type", value: chartType, onChange: (event) => setChartType(event.target.value) },
+                h("option", { value: "candle" }, "Candles"), h("option", { value: "area" }, "Area")))),
+          h("div", { className: "chart-toolbar-right" },
+            h("button", { type: "button", className: "button chart-toolbar-button",
+              "aria-expanded": indicatorOpen, onClick: toggleIndicator },
+              h(Icon, { name: "activity", size: 13 }), h("span", null, "Indicators")),
+            indicatorOpen && h("div", { className: "chart-popover chart-indicators-popover", role: "dialog", "aria-label": "Indicators" },
+              h("div", { className: "chart-popover-head" }, h("strong", null, "Indicators"),
+                h("button", { type: "button", className: "button", onClick: () => setIndicatorOpen(false) }, "Done")),
+              h("div", { className: "kline-option-list" },
+                indicatorOptions.map(([id, label]) => h("label", { key: id },
+                  h("input", { type: "checkbox", checked: indicatorIds.includes(id),
+                    onChange: () => setIndicatorIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) }),
+                  label))),
+              h("div", { className: "chart-popover-foot" },
+                h("span", null, "Pane indicators add a pane below the chart."),
+                h("button", { type: "button", className: "button chart-popover-item", onClick: () => setIndicatorIds(["MA:overlay", "VOL:pane"]) },
+                  "Reset to MA / volume"))),
+            h("button", { type: "button", className: "button chart-toolbar-button",
+              "aria-expanded": drawingOpen, onClick: toggleDrawing },
+              h(Icon, { name: "pencil", size: 13 }), h("span", null, "Drawings")),
+            h("div", { className: "chart-zoom-group", role: "group", "aria-label": "Chart zoom" },
+              h("button", { type: "button", className: "button chart-icon-button",
+                title: "Zoom out", "aria-label": "Zoom out", onClick: () => instance.current?.zoomAtCoordinate(0.95) },
+                h(Icon, { name: "zoomOut", size: 13 })),
+              h("button", { type: "button", className: "button chart-icon-button",
+                title: "Zoom in", "aria-label": "Zoom in", onClick: () => instance.current?.zoomAtCoordinate(1.05) },
+                h(Icon, { name: "zoomIn", size: 13 })),
+              h("button", { type: "button", className: "button chart-icon-button",
+                title: "Reset chart view", "aria-label": "Reset chart view", onClick: resetView },
+                h(Icon, { name: "rotateCcw", size: 13 }))),
+            h("button", { type: "button", className: "button chart-icon-button",
+              title: fullscreen ? "Exit fullscreen" : "Fullscreen",
+              "aria-label": fullscreen ? "Exit fullscreen" : "Fullscreen",
+              "aria-pressed": fullscreen, onClick: toggleFullscreen },
+              h(Icon, { name: "fullscreen", size: 14 })),
+            h("button", { type: "button", className: "button chart-icon-button",
+              title: "Export PNG", "aria-label": "Export PNG", onClick: exportPng },
+              h(Icon, { name: "download", size: 14 })),
+            h("button", { type: "button", className: "button chart-icon-button",
+              title: "More chart actions", "aria-label": "More chart actions",
+              "aria-expanded": moreOpen, onClick: toggleMore },
+              h(Icon, { name: "more", size: 15 })),
+            moreOpen && h("div", { className: "chart-popover chart-more-popover", role: "menu", "aria-label": "More chart actions" },
+              h("div", { className: "chart-popover-head" }, h("strong", null, "More"),
+                h("button", { type: "button", className: "button", onClick: () => setMoreOpen(false) }, "Done")),
+              h("label", { htmlFor: "chart-more-markers" }, "Markers",
+                h("select", { id: "chart-more-markers", value: markerMode, onChange: (event) => setMarkerMode(event.target.value) },
+                  h("option", { value: "both" }, "All"), h("option", { value: "pool" }, "Pool"),
+                  h("option", { value: "paper" }, "Paper"), h("option", { value: "none" }, "Hide"))),
+              h("label", { htmlFor: "chart-more-type" }, "Type",
+                h("select", { id: "chart-more-type", value: chartType, onChange: (event) => setChartType(event.target.value) },
+                  h("option", { value: "candle" }, "Candles"), h("option", { value: "area" }, "Area"))),
+              h("button", { type: "button", className: "button chart-popover-item", onClick: () => { saveLayout(); } }, "Save layout"),
+              h("button", { type: "button", className: "button chart-popover-item", onClick: () => { loadLayout(); } }, "Load layout"),
+              h("button", { type: "button", className: "button chart-popover-item", onClick: () => { resetView(); setMoreOpen(false); } }, "Reset chart view"),
+              h("button", { type: "button", className: "button chart-popover-item", onClick: () => { resetPaneSize(); setMoreOpen(false); } }, "Reset pane size"),
+              h("button", { type: "button", className: "button chart-popover-item", onClick: () => { undoDrawing(); } }, "Undo drawing"),
+              h("button", { type: "button", className: "button chart-popover-item", onClick: () => { clearDrawings(); } }, "Clear drawings"),
+              layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage)))),
+          h("div", { ref: host, className: "kline-chart-host" + (hasCandles ? "" : " kline-chart-host--empty"),
+            role: hasCandles ? "img" : "status",
+            "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
+          hasCandles && drawingOpen && h("div", { className: "chart-drawing-panel", role: "dialog", "aria-label": "Drawing tools" },
+            h("div", { className: "chart-drawing-panel-head" },
+              h("strong", null, "Drawings"),
+              h("button", { type: "button", className: "chart-drawing-close", "aria-label": "Close drawing tools",
+                onClick: () => setDrawingOpen(false) }, h(Icon, { name: "close", size: 14 }))),
+            h("div", { className: "chart-drawing-panel-body" },
+              h("div", { className: "chart-drawing-categories", role: "tablist", "aria-label": "Drawing categories" },
+                drawingCategories.map((category) => h("button", {
+                  key: category.id, type: "button", role: "tab",
+                  "aria-selected": category.id === activeDrawingCategory,
+                  className: "chart-drawing-category",
+                  onClick: () => setDrawingCategory(category.id),
+                }, h(Icon, { name: category.icon, size: 14 }), h("span", null, category.label)))),
+              h("div", { className: "chart-drawing-tools", role: "listbox", "aria-label": "Drawing tools" },
+                visibleDrawingTools.map((tool) => h("button", {
+                  key: tool.id, type: "button", role: "option",
+                  "aria-selected": tool.id === drawingType,
+                  className: "chart-drawing-tool",
+                  onClick: () => selectDrawingTool(tool),
+                }, h("span", { className: "chart-drawing-tool-icon" },
+                  h(Icon, { name: tool.icon, size: 15 })),
+                  h("span", null, tool.label))))),
+            h("div", { className: "chart-drawing-panel-foot" },
+              h("button", { type: "button", className: "button", onClick: () => startDrawing() }, "Start"),
+              h("button", { type: "button", className: "button", onClick: undoDrawing }, "Undo"),
+              h("button", { type: "button", className: "button", title: "Paper markers stay intact", onClick: clearDrawings }, "Clear"),
+              h("button", { type: "button", className: "button", onClick: exportPng }, "PNG")),
             layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage)),
-          h(Button, { type: "button", onClick: () => { setHeight(CHART_DEFAULT); notify?.( "success", "Chart pane size restored."); } }, "Reset size"),
-          h(Button, { type: "button", onClick: exportPng }, "PNG"))),
-        layoutMessage && h("small", { className: "chart-layout-message", role: "status" }, layoutMessage),
-        h("div", { ref: host, className: "kline-chart-host" + (hasCandles ? "" : " kline-chart-host--empty"),
-          role: hasCandles ? "img" : "status",
-          "aria-label": scale === "market-cap" ? "Estimated market cap and volume chart" : "Interactive price and volume chart" }),
-        !hasCandles && h("span", { className: "kline-chart-loading" },
-          library ? emptyMessage : "KLineCharts assets are unavailable."),
-        hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
-          "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
-          title: "Drag to resize. Use arrow keys when focused.",
-          onPointerDown: (event) => {
-            if (event.button !== 0) return;
-            event.currentTarget.focus();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = { start: event.clientY, height };
-          },
-          onPointerMove: (event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.start); },
-          onLostPointerCapture: () => { drag.current = null; },
-          onKeyDown: (event) => {
-            const target = { ArrowUp: height - 24, ArrowDown: height + 24, Home: CHART_MIN, End: CHART_MAX }[event.key];
-            if (target == null) return;
-            event.preventDefault();
-            resize(target);
-          } }, h("span", { "aria-hidden": true })),
-        hasCandles && h("div", { className: "chart-legend" },
-          markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
-          markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
-          scale === "market-cap" && h("span", null, "Estimated cap · Latest implied supply applied to all candles"),
-          h("span", null, "KLineCharts · Apache-2.0 · UTC"),
-          h("a", { href: "/vendor/klinecharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")),
-        hasCandles && h("details", { className: "kline-data" },
-          h("summary", null, "OHLCV data"),
-          h("div", { className: "kline-table-wrap" },
-            h("table", { className: "kline-table" },
-              h("caption", null, "Raw pool candles. The Market Cap scale applies the latest implied supply to prices; volume is unchanged."),
-              h("thead", null, h("tr", null,
-                ["Time (UTC)", "Open", "High", "Low", "Close", "Volume"].map((name) => h("th", { key: name }, name)))),
-              h("tbody", null, candles.slice(-20).reverse().map((candle, index) => h("tr", { key: candle[0] + ":" + index },
-                h("td", null, utcTime(candle[0])),
-                h("td", null, price(candle[1])), h("td", null, price(candle[2])),
-                h("td", null, price(candle[3])), h("td", null, price(candle[4])),
-                h("td", null, candle[5].toLocaleString())))))),
-        hasCandles && h("p", { className: "kline-note", role: "note" },
-          "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features.")));
-  }
+          !hasCandles && h("span", { className: "kline-chart-loading" },
+            library ? emptyMessage : "KLineCharts assets are unavailable."),
+          hasCandles && h("div", { className: "chart-grip", role: "separator", tabIndex: 0, "aria-label": "Chart height",
+            "aria-orientation": "horizontal", "aria-valuemin": CHART_MIN, "aria-valuemax": CHART_MAX, "aria-valuenow": height,
+            title: "Drag to resize. Use arrow keys when focused.",
+            onPointerDown: (event) => {
+              if (event.button !== 0) return;
+              event.currentTarget.focus();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drag.current = { start: event.clientY, height };
+            },
+            onPointerMove: (event) => { if (drag.current) resize(drag.current.height + event.clientY - drag.current.start); },
+            onLostPointerCapture: () => { drag.current = null; },
+            onKeyDown: (event) => {
+              const target = { ArrowUp: height - 24, ArrowDown: height + 24, Home: CHART_MIN, End: CHART_MAX }[event.key];
+              if (target == null) return;
+              event.preventDefault();
+              resize(target);
+            } }, h("span", { "aria-hidden": true })),
+          hasCandles && h("div", { className: "chart-toolbar chart-toolbar--bottom", role: "group", "aria-label": "Chart status and pane tools" },
+            h("div", { className: "chart-status-line", role: "status", "aria-live": "polite" },
+              h("span", { className: "chart-status-time" }, statusCandle ? utcDateTime(statusCandle.timestamp / 1000) : "—"),
+              h("span", { className: "chart-status-price" }, statusCandle ? priceValue(statusCandle.close, pipDigits) : "—"),
+              h("span", { className: "chart-status-change " + (statusChange > 0 ? "up" : statusChange < 0 ? "down" : "flat") }, change(statusChange)),
+              h("span", null, "O " + priceValue(statusCandle?.open, pipDigits)),
+              h("span", null, "H " + priceValue(statusCandle?.high, pipDigits)),
+              h("span", null, "L " + priceValue(statusCandle?.low, pipDigits)),
+              h("span", null, "C " + priceValue(statusCandle?.close, pipDigits)),
+              h("span", null, "V " + formatCompact(statusCandle?.volume ?? 0))),
+            h("div", { className: "chart-status-tools" },
+              h("span", { className: "chart-status-meta" }, indicatorIds.length + " indicators · " + drawingCount + " drawings"),
+              h("button", { type: "button", className: "button chart-icon-button",
+                title: "Reset chart height", "aria-label": "Reset chart height", onClick: resetPaneSize },
+                h(Icon, { name: "grid", size: 14 })))),
+          hasCandles && h("div", { className: "chart-legend" },
+            markerMode !== "none" && markerMode !== "paper" && h("span", null, "● Pool buys and sells"),
+            markerMode !== "none" && markerMode !== "pool" && h("span", null, "↑↓ Paper fills"),
+            scale === "market-cap" && h("span", null, "Estimated cap · Latest implied supply applied to all candles"),
+            h("span", null, "KLineCharts · Apache-2.0 · UTC"),
+            h("a", { href: "/vendor/klinecharts-notices.txt", target: "_blank", rel: "noopener noreferrer" }, "Chart licenses")),
+          hasCandles && h("details", { className: "kline-data" },
+            h("summary", null, "OHLCV data"),
+            h("div", { className: "kline-table-wrap" },
+              h("table", { className: "kline-table" },
+                h("caption", null, "Raw pool candles. The Market Cap scale applies the latest implied supply to prices; volume is unchanged."),
+                h("thead", null, h("tr", null,
+                  ["Time (UTC)", "Open", "High", "Low", "Close", "Volume"].map((name) => h("th", { key: name }, name)))),
+                h("tbody", null, candles.slice(-20).reverse().map((candle, index) => h("tr", { key: candle[0] + ":" + index },
+                  h("td", null, utcTime(candle[0])),
+                  h("td", null, price(candle[1])), h("td", null, price(candle[2])),
+                  h("td", null, price(candle[3])), h("td", null, price(candle[4])),
+                  h("td", null, candle[5].toLocaleString())))))),
+          hasCandles && h("p", { className: "kline-note", role: "note" },
+            "KLineCharts 10.1.1 · 27 indicators and 16 drawing types in this build. Drawings can be undone, exported as PNG, and layouts saved/loaded locally; alerts, replay and screeners remain platform-level features.")))
+    }
 
 function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
   const [tab, setTab] = useState("Trades");

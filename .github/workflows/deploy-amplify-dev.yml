@@ -1,0 +1,92 @@
+name: Deploy to Amplify (dev)
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: amplify-dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_REGION: eu-west-2
+      AMPLIFY_APP_ID: d1vvjg3aoknxid
+      AMPLIFY_BRANCH: dev
+      API_ORIGIN: https://api-paper-overnight-desk.arc-solis.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Package dist
+        run: |
+          set -euo pipefail
+          rm -f dist.zip
+          cd dist
+          zip -qr ../dist.zip .
+          cd ..
+
+      - name: Deploy to Amplify
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::130656961349:role/amplify-dev-deploy
+          aws-region: eu-west-2
+
+      - name: Start Amplify deployment
+        run: |
+          set -euo pipefail
+          DEPLOY=$(aws amplify create-deployment \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --output json)
+          JOB_ID=$(printf '%s' "$DEPLOY" | jq -r '.jobId')
+          UPLOAD_URL=$(printf '%s' "$DEPLOY" | jq -r '.zipUploadUrl')
+          curl -fsS --retry 3 --upload-file dist.zip "$UPLOAD_URL"
+          aws amplify start-deployment \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --job-id "$JOB_ID"
+
+          STATUS=$(aws amplify get-job \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --job-id "$JOB_ID" \
+            --query 'job.summary.status' --output text)
+
+          for _ in $(seq 1 60); do
+            case "$STATUS" in
+              SUCCEED)
+                echo "Amplify deployment succeeded"
+                exit 0
+                ;;
+              FAILED|ERROR|CANCELLED)
+                echo "Amplify deployment failed: $STATUS"
+                exit 1
+                ;;
+            esac
+            sleep 10
+            STATUS=$(aws amplify get-job \
+              --app-id "$AMPLIFY_APP_ID" \
+              --branch-name "$AMPLIFY_BRANCH" \
+              --job-id "$JOB_ID" \
+              --query 'job.summary.status' --output text)
+          done
+
+          echo "Timed out waiting for Amplify job $JOB_ID"
+          exit 1

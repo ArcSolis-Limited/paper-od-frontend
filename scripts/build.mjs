@@ -12,3 +12,6 @@ for (const name of ["react", "react-dom"]) {
   await cp(`node_modules/${name}/umd/${name}.production.min.js`, `dist/vendor/${name}.js`);
   await cp(`node_modules/${name}/LICENSE`, `dist/vendor/${name}-LICENSE.txt`);
 }
+await cp("node_modules/klinecharts/dist/umd/klinecharts.min.js", "dist/vendor/klinecharts.js");
+await cp("node_modules/klinecharts/LICENSE", "dist/vendor/klinecharts-LICENSE.txt");
+await cp("node_modules/klinecharts/NOTICE", "dist/vendor/klinecharts-NOTICE.txt");

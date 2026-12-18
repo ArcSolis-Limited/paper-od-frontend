@@ -1,5 +1,7 @@
 # Overnight Desk paper chart — TradingView feature study and KLineCharts build
 
+> **Historical note:** the current paper chart uses TradingView Advanced Charts (CL v33.1.0) with the custom datafeed in `public/dashboard.js`. The KLineCharts pane described below was removed from the build. This document is retained as the feature study/comparison record; it is not a description of the current runtime.
+
 This document has two jobs:
 
 1. **Study**: catalogue the features users expect from TradingView Advanced Charts.

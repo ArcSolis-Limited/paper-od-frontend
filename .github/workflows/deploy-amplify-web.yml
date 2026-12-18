@@ -1,0 +1,108 @@
+name: Deploy to Amplify (overnight-desk-web)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: amplify-web-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_REGION: eu-west-2
+      AMPLIFY_APP_ID: d2l3u8p6h2yzt5
+      AMPLIFY_BRANCH: main
+      API_ORIGIN: https://api-paper-overnight-desk.arc-solis.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Package dist
+        run: |
+          set -euo pipefail
+          rm -f dist.zip
+          cd dist
+          zip -qr ../dist.zip .
+          cd ..
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::130656961349:role/overnight-desk-amplify-deploy
+          aws-region: eu-west-2
+
+      - name: Stop any pending Amplify job
+        run: |
+          set -euo pipefail
+          PENDING=$(aws amplify list-jobs \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --query "jobSummaries[?status==\`PENDING\` || status==\`WORKING\`].jobId" \
+            --output text)
+          for job in $PENDING; do
+            echo "Stopping pending Amplify job $job"
+            aws amplify stop-job \
+              --app-id "$AMPLIFY_APP_ID" \
+              --branch-name "$AMPLIFY_BRANCH" \
+              --job-id "$job"
+          done
+
+      - name: Deploy to Amplify
+        run: |
+          set -euo pipefail
+          DEPLOY=$(aws amplify create-deployment \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --output json)
+          JOB_ID=$(printf '%s' "$DEPLOY" | jq -r '.jobId')
+          UPLOAD_URL=$(printf '%s' "$DEPLOY" | jq -r '.zipUploadUrl')
+          curl -fsS --retry 3 --upload-file dist.zip "$UPLOAD_URL"
+          aws amplify start-deployment \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --job-id "$JOB_ID"
+
+          STATUS=$(aws amplify get-job \
+            --app-id "$AMPLIFY_APP_ID" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --job-id "$JOB_ID" \
+            --query 'job.summary.status' --output text)
+
+          for _ in $(seq 1 60); do
+            case "$STATUS" in
+              SUCCEED)
+                echo "Amplify deployment succeeded"
+                exit 0
+                ;;
+              FAILED|ERROR|CANCELLED)
+                echo "Amplify deployment failed: $STATUS"
+                exit 1
+                ;;
+            esac
+            sleep 10
+            STATUS=$(aws amplify get-job \
+              --app-id "$AMPLIFY_APP_ID" \
+              --branch-name "$AMPLIFY_BRANCH" \
+              --job-id "$JOB_ID" \
+              --query 'job.summary.status' --output text)
+          done
+
+          echo "Timed out waiting for Amplify job $JOB_ID"
+          exit 1

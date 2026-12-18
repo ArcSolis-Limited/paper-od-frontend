@@ -1307,6 +1307,79 @@ function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
           detail.trades_stale ? "Pool trades are temporarily unavailable." : "No recent swaps reported for this pool."));
 }
 
+function TradingViewChart({ rows, coin, network, theme, interval, choose, setInterval }) {
+  const host = useRef(null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  useEffect(() => {
+    if (!host.current || !window.TradingView?.widget || !coin) return;
+    const subscriptions = new Map();
+    const resolutions = ["1", "5", "15", "60"];
+    const findSymbol = name => rowsRef.current.find(row => row.id === name || row.symbol === name || row.name === name);
+    const datafeed = {
+      onReady: callback => setTimeout(() => callback({ supported_resolutions: resolutions, supports_search: true,
+        supports_group_request: false, supports_marks: false, supports_timescale_marks: false }), 0),
+      searchSymbols: (query, exchange, type, callback) => setTimeout(() => callback(rowsRef.current
+        .filter(row => [row.symbol, row.name, row.id].some(value => String(value || "").toLowerCase().includes(query.toLowerCase())))
+        .slice(0, 50).map(row => ({ symbol: row.id, full_name: row.id, description: row.name || row.symbol || row.id,
+          exchange: network.toUpperCase(), ticker: row.id, type: "crypto" }))), 0),
+      resolveSymbol: (name, resolve, reject) => setTimeout(() => {
+        const row = findSymbol(name);
+        if (!row) { reject("unknown_symbol"); return; }
+        resolve({ ticker: row.id, name: row.symbol || row.name || row.id, description: row.name || row.id,
+          type: "crypto", session: "24x7", timezone: "Etc/UTC", exchange: network.toUpperCase(),
+          minmov: 1, pricescale: 1000000000000, volume_precision: 2, has_intraday: true,
+          has_daily: false, has_weekly_and_monthly: false, supported_resolutions: resolutions,
+          visible_plots_set: "ohlcv", data_status: "streaming" });
+      }, 0),
+      getBars: async (symbolInfo, resolution, period, onHistory, onError) => {
+        const row = findSymbol(symbolInfo.ticker);
+        if (!row) { onError("Unknown pool"); return; }
+        try {
+          const params = new URLSearchParams({ mint: row.mint, pool: row.pool, network, interval: resolution });
+          const response = await apiFetch("/api/candles?" + params, { cache: "no-store" });
+          if (!response.ok) throw new Error("Candles unavailable");
+          const result = await response.json();
+          const bars = (result.candles || []).map(([time, open, high, low, close, volume]) =>
+            ({ time: time * 1000, open, high, low, close, volume }))
+            .filter(bar => bar.time >= period.from * 1000 && bar.time < period.to * 1000);
+          setTimeout(() => onHistory(bars, { noData: bars.length === 0 || (result.candles || []).length < 90 }), 0);
+        } catch (error) { setTimeout(() => onError(error.message || "Candles unavailable"), 0); }
+      },
+      subscribeBars: (symbolInfo, resolution, onRealtime, subscriberUID) => {
+        let lastTime = 0;
+        const refresh = async () => {
+          const row = findSymbol(symbolInfo.ticker);
+          if (!row) return;
+          try {
+            const params = new URLSearchParams({ mint: row.mint, pool: row.pool, network, interval: resolution });
+            const response = await apiFetch("/api/candles?" + params, { cache: "no-store" });
+            if (!response.ok) return;
+            const latest = (await response.json()).candles?.at(-1);
+            if (latest && latest[0] * 1000 >= lastTime) {
+              lastTime = latest[0] * 1000;
+              onRealtime({ time: lastTime, open: latest[1], high: latest[2], low: latest[3], close: latest[4], volume: latest[5] });
+            }
+          } catch { /* The next poll retries. */ }
+        };
+        const timer = window.setInterval(refresh, 30000);
+        subscriptions.set(subscriberUID, timer);
+      },
+      unsubscribeBars: subscriberUID => { clearInterval(subscriptions.get(subscriberUID)); subscriptions.delete(subscriberUID); },
+    };
+    const widget = new window.TradingView.widget({ container: host.current, library_path: "/charting_library/",
+      datafeed, symbol: coin.id, interval: String(interval), locale: "en", timezone: "Etc/UTC",
+      theme: theme === "light" ? "Light" : "Dark", autosize: true,
+      enabled_features: ["use_localstorage_for_settings", "study_templates"] });
+    widget.onChartReady(() => {
+      widget.activeChart().onSymbolChanged().subscribe(null, info => { if (findSymbol(info.ticker)) choose(info.ticker); });
+      widget.activeChart().onIntervalChanged().subscribe(null, value => setInterval(Number(value)));
+    });
+    return () => { for (const timer of subscriptions.values()) clearInterval(timer); widget.remove(); };
+  }, [coin?.id, network, theme]);
+  return h("div", { ref: host, className: "tradingview-chart", "aria-label": "TradingView advanced chart" });
+}
+
 function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel, notify }) {
   const [requestedScale, setRequestedScale] = useState("price");
   const [height, setHeight] = useState(() => {
@@ -1336,10 +1409,7 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
       h("div", { className: "chart-summary" },
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open")),
       coin
-        ? h(OpenChartsPlot, { key: network + ":" + coin.id + ":" + coin.pool + ":" + interval,
-            candles, interval, events, trades, theme, detail, height, setHeight, requestedScale, setRequestedScale,
-            rows, choose, setInterval, selectedId: coin?.id, symbol: coin.symbol || coin.name || shorten(coin.mint),
-            emptyMessage: chart ? "No candles available for this pool and interval." : "Loading candles…" })
+        ? h(TradingViewChart, { rows, coin, network, theme, interval, choose, setInterval })
         : h("p", { className: "empty", role: "status" }, "Waiting for a coin with a known pool.")));
 }
 

@@ -2,7 +2,7 @@
 
 React dashboard for the Overnight Desk paper-trading service. The browser calls the existing HTTPS EC2 API. The desk password stays in page memory and is cleared on sign-out.
 
-Set the public `API_ORIGIN` environment variable to the HTTPS origin of the EC2 API. Then build with `npm ci && npm run build`. The build emits the origin in `dist/runtime-config.js`; treat it as public and keep credentials on EC2. Amplify Gen 3 serves `dist/`. Add the deployed frontend origin to the backend proxy's CORS allowlist. The frontend has no cloud credentials and never reads Secrets Manager.
+Set the public `API_ORIGIN` environment variable to the HTTPS origin of the EC2 API. Then build with `npm ci && npm run build`. The build emits the origin in `dist/runtime-config.js`; treat it as public and keep credentials on EC2. Amplify Gen 2 serves `dist/`. Add the deployed frontend origin to the backend proxy's CORS allowlist. The frontend has no cloud credentials and never reads Secrets Manager.
 
 ## Paper chart
 
@@ -12,4 +12,4 @@ The desk chat renderer (`openui-bundle.min.js`) is loaded lazily when the chat f
 
 ## Deploy (Amplify Gen 2)
 
-The `main` branch is connected to Amplify app `overnight-desk-web`; branch `main` is production and builds with `API_ORIGIN=https://api-paper-overnight-desk.arc-solis.com`. GitHub pushes to `main` trigger the Amplify build/deploy. The build script requires `API_ORIGIN` (not `VITE_*`) and embeds it in `dist/runtime-config.js`. The old EC2 paper host may still serve a previous build; the Amplify app is the current frontend.
+The GitHub Actions workflow deploys `main` to Amplify app `overnight-desk-web` (Gen 2, `WEB_COMPUTE`). Branch `main` is production; the workflow builds with `API_ORIGIN=https://api-paper-overnight-desk.arc-solis.com`, zips the contents of `dist/`, and uploads the build through Amplify's deployment API. GitHub pushes to `main` trigger the workflow. The build script requires `API_ORIGIN` (not `VITE_*`) and embeds it in `dist/runtime-config.js`. Manually deployed branches are served at `https://main.d2l3u8p6h2yzt5.amplifyapp.com/`; the app default domain may return 404 for a manually deployed branch, so use the branch URL. The old EC2 paper host may still serve a previous build; the Amplify app is the current frontend.

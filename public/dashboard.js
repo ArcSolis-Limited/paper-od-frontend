@@ -245,13 +245,33 @@ function CoinFeed({ rows, lastRefresh, choose }) {
 }
 
 function Decisions({ events }) {
+  const [sort, setSort] = useState({ col: "at", dir: "desc" });
+  const sorted = [...events].sort((a, b) => {
+    const va = sort.col === "at" ? (a.at || a.minute * 60 || 0) : (a[sort.col] || "");
+    const vb = sort.col === "at" ? (b.at || b.minute * 60 || 0) : (b[sort.col] || "");
+    if (typeof va === "number" && typeof vb === "number")
+      return sort.dir === "asc" ? va - vb : vb - va;
+    const cmp = String(va).localeCompare(String(vb));
+    return sort.dir === "asc" ? cmp : -cmp;
+  });
+  const toggle = (col) => setSort({ col, dir: sort.col === col && sort.dir === "asc" ? "desc" : "asc" });
+  const arrow = (col) => sort.col === col ? (sort.dir === "asc" ? " ▲" : " ▼") : "";
   return h(Card, { id: "decisions", className: "decisions" }, h(CardHeader, null,
     h("div", null, h(CardTitle, null, "Paper decisions"), h(CardDescription, null, "Actions recorded by the session engine"))),
-    h(CardContent, null, events.length ? events.map((event, i) => h("div", { className: "decision", key: i },
-      h(Direction, { action: event.action }),
-      h("div", null, h(CoinLink, { mint: event.mint, label: event.mint }, h("strong", null, shorten(event.mint))),
-        h("small", null, event.reason)),
-      h("small", null, "Minute ", event.minute))) : h("p", { className: "empty" }, "No paper decisions recorded yet.")));
+    h(CardContent, null, events.length ? h(Table, null,
+      h(TableHeader, null, h(TableRow, null,
+        h(TableHead, { onClick: () => toggle("at"), style: { cursor: "pointer" } }, "Time", arrow("at")),
+        h(TableHead, { onClick: () => toggle("action"), style: { cursor: "pointer" } }, "Action", arrow("action")),
+        h(TableHead, { onClick: () => toggle("mint"), style: { cursor: "pointer" } }, "Mint", arrow("mint")),
+        h(TableHead, { onClick: () => toggle("reason"), style: { cursor: "pointer" } }, "Reason", arrow("reason")),
+        h(TableHead, { onClick: () => toggle("amount_usd"), style: { cursor: "pointer" } }, "Amount", arrow("amount_usd")))),
+      h(TableBody, null, sorted.map((event, i) => h(TableRow, { key: i },
+        h(TableCell, null, event.at ? time(event.at) : `Minute ${event.minute}`),
+        h(TableCell, null, h(Direction, { action: event.action })),
+        h(TableCell, null, h(CoinLink, { mint: event.mint, label: event.mint }, h("span", null, shorten(event.mint)))),
+        h(TableCell, null, event.reason),
+        h(TableCell, null, event.amount_usd ? money(event.amount_usd) : "")))))
+    : h("p", { className: "empty" }, "No paper decisions recorded yet.")));
 }
 
 const botStates = {

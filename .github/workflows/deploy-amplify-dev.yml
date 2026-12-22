@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 20
     env:
       AWS_REGION: eu-west-2
-      AMPLIFY_APP_ID: d1vvjg3aoknxid
+      AMPLIFY_APP_ID: d1r5zrm6wbey7t
       AMPLIFY_BRANCH: dev
       API_ORIGIN: https://api-paper-overnight-desk.arc-solis.com
     steps:

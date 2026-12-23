@@ -810,7 +810,9 @@ const klineIndicatorOptions = (library) => {
 
 function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
   const [tab, setTab] = useState("Trades");
+  const [filter, setFilter] = useState("all");
   const wallets = new Map();
+  const filteredTrades = filter === "all" ? trades : trades.filter(t => t.side === filter);
   for (const trade of trades) {
     const stats = wallets.get(trade.wallet) || { buys: 0, sells: 0, volume: 0 };
     stats[trade.side === "buy" ? "buys" : "sells"]++;
@@ -818,7 +820,7 @@ function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
     wallets.set(trade.wallet, stats);
   }
   const traders = [...wallets].sort(([, a], [, b]) => b.volume - a.volume).slice(0, 12);
-  const listing = tab === "Trades" ? trades.slice(0, 18) : traders;
+  const listing = tab === "Trades" ? filteredTrades.slice(0, 18) : traders;
   const columns = tab === "Trades" ? ["Time", "Side", "Price", "USD size", "Wallet", "Transaction"]
     : ["Wallet", "Buys", "Sells", "Sampled volume"];
   const explorer = EXPLORERS[network];
@@ -832,6 +834,11 @@ function MarketActivity({ coin, detail, trades, fomoUrl, network }) {
         (network === "solana" ? ["Trades", "Traders", "Research", "Fomo Thesis"] : ["Trades", "Traders"]).map((name) => h(Button, { key: name, type: "button",
           className: tab === name ? "selected" : "", "aria-pressed": tab === name,
           onClick: () => setTab(name) }, name))),
+      tab === "Trades" && h("div", { className: "trade-filters", "aria-label": "Trade filter" },
+        h("span", { className: "stream-status polled", title: "Polled from GeckoTerminal" }, "●"),
+        ["all", "buy", "sell"].map(value => h(Button, { key: value, type: "button",
+          className: filter === value ? "selected" : "", "aria-pressed": filter === value,
+          onClick: () => setFilter(value) }, value))),
       ["Trades", "Traders"].includes(tab) && h("small", null, detail?.trades_at
         ? (detail.trades_stale ? "Delayed · " : "") + "Pool swaps sampled " + time(detail.trades_at) + " WAT"
         : "GeckoTerminal pool swaps")),

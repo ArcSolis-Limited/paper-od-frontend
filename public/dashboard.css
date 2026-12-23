@@ -49,7 +49,7 @@ nav svg { color:#d591f5 }
 .metric-violet { background:linear-gradient(115deg,#8340af,#5e43bc 65%,#5642a4); border-color:#9d64cb }
 .metric-cyan { background:linear-gradient(115deg,#0a747f,#136ea0 62%,#3856a0); border-color:#379cac }
 .metric-violet p,.metric-cyan p { color:#f2eaff }
-.chart-grid { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(225px,1fr); gap:14px; margin-bottom:14px }
+.chart-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(260px,1fr); gap:14px; margin-bottom:14px }
 .chart-value { text-align:right; flex:none }
 .chart-value strong { color:var(--cyan); font-variant-numeric:tabular-nums }
 .chart-value span { display:block; color:var(--muted); font-size:11px }
@@ -81,7 +81,7 @@ nav svg { color:#d591f5 }
 .search:focus-within { outline:1px solid var(--primary) }
 .input { padding:7px 0; border:0; color:var(--foreground); background:transparent; min-width:0; width:145px; font-size:12px }
 .input:focus-visible { outline:none }
-.table-container { width:100%; overflow-x:auto; border:1px solid var(--border); border-radius:9px; max-height:410px }
+.table-container { width:100%; overflow-x:auto; border:1px solid var(--border); border-radius:9px; max-height:520px }
 .table { width:100%; border-collapse:separate; border-spacing:0; min-width:600px; text-align:left; font-variant-numeric:tabular-nums }
 .table-head { padding:9px 12px; color:#b9bdd8; font-weight:600; font-size:11px; background:#20233a; position:sticky; top:0 }
 .table-cell { border-top:1px solid var(--border); padding:8px 12px; white-space:nowrap; font-size:12px }

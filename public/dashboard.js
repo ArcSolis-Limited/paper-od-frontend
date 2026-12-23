@@ -206,10 +206,9 @@ function Metric({ label, value, detail, icon, variant }) {
 
 function HeaderStat({ label, value, detail, icon }) {
   return h("div", { className: "header-stat" },
-    h("span", { className: "header-stat-label" }, label),
-    h("div", { className: "header-stat-content" },
-      h("strong", { className: "header-stat-value" }, value),
-      detail && h("span", { className: "header-stat-detail" }, detail)));
+    h("div", { className: "header-stat-top" }, h("span", null, label), icon && h(Icon, { name: icon, size: 13 })),
+    h("strong", { className: "header-stat-value" }, value),
+    h("span", { className: "header-stat-detail" }, detail));
 }
 
 function ChainSwitcher({ network, select }) {

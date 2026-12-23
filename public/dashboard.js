@@ -32,9 +32,8 @@ const shorten = (mint) => mint.slice(0, 5) + "…" + mint.slice(-5);
 // EVM chains use the main trade stream server
 const EVM_TRADE_STREAM_URL = "wss://ws.overnightdesk.arc-solis.com:18770";
 // Solana uses the new paper backend WebSocket endpoint
-const SOLANA_TRADE_STREAM_URL = window.overnightDeskConfig?.tradeStreamUrl || 
-  import.meta?.env?.VITE_TRADE_STREAM_URL ||
-  "wss://api-paper-overnight-desk.arc-solis.com:18766/trades";
+const SOLANA_TRADE_STREAM_URL = window.overnightDeskConfig?.tradeStreamUrl ||
+  "wss://api-paper-overnight-desk.arc-solis.com:18766";
 const RECONNECT_DELAY = 5000;
 
 function useTradeStream(chain, poolId, maxSwaps = 100) {

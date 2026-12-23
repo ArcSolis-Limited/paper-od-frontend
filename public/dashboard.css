@@ -928,19 +928,8 @@ body { background:var(--background); }
 .header-stat-value { font-size:15px; line-height:18px; }
 .header-stat-detail { font-size:9px; line-height:12px; }
 .header-badges--right {
-  border-left:1px solid var(--border);
-  padding-left:10px;
+  padding-left:0;
   position:relative;
-}
-.header-badges--right::before {
-  content:'';
-  position:absolute;
-  left:-8px;
-  top:50%;
-  transform:translateY(-50%);
-  width:1px;
-  height:60%;
-  background:var(--border);
 }
 .header-badges--right > .button:not(.icon-button) {
   height:30px;

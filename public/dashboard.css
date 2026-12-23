@@ -747,6 +747,11 @@ body { background:var(--background); }
 .trading-panel { border-radius:12px; }
 .desk-chart-column .trading-panel { margin:0 0 14px; }
 .trading-panel .card-header { height:25px; min-height:25px; padding:2px 14px; align-items:center; box-sizing:border-box; }
+.trading-panel.compact { border:1px solid var(--border); border-radius:8px; }
+.trading-panel.compact .card-header { height:20px; min-height:20px; padding:2px 8px; gap:8px; }
+.trading-panel.compact .card-header .card-description { font-size:11px; margin:0; }
+.trading-panel.compact .card-content { padding:4px; border:none; }
+.trading-panel.compact .chart-summary { display:none; }
 .trading-panel .card-header .card-description { margin-top:0; font-size:12px; line-height:18px; }
 .trading-panel .card-header .badge { min-height:20px; padding:2px 7px; font-size:10px; }
 .chart-header-right { display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0; flex-wrap:nowrap; }
@@ -1288,7 +1293,7 @@ body { background:var(--background); }
   overflow:hidden;
   text-overflow:ellipsis;
 }
-.tradingview-chart { width:100%; height:600px; min-height:420px; }
+.tradingview-chart { width:100%; height:600px; min-height:420px; border:none; }
 
 /* Trade stream and filter styles */
 .trade-filters { display:flex; align-items:center; gap:4px; margin-left:auto; }

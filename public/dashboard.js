@@ -959,7 +959,16 @@ function TradingViewChart({ rows, coin, network, theme, interval, choose, setInt
     const widget = new window.TradingView.widget({ container: host.current, library_path: "/charting_library/",
       datafeed, symbol: coin.id, interval: String(interval), locale: "en", timezone: "Etc/UTC",
       theme: theme === "light" ? "Light" : "Dark", autosize: true,
-      enabled_features: ["use_localstorage_for_settings", "study_templates"] });
+      toolbar_bg: "transparent",
+      hide_top_toolbar: false,
+      hide_side_toolbar: false,
+      allow_symbol_change: true,
+      save_image: false,
+      hide_legend: false,
+      supported_resolutions: resolutions,
+      enabled_features: ["use_localstorage_for_settings", "disable_resolution_replacement"],
+      disabled_features: ["header_widget", "header_symbol_search", "header_compare", "display_market_status", "widget_logo", "left_toolbar"]
+    });
     widget.onChartReady(() => {
       widget.activeChart().onSymbolChanged().subscribe(null, info => { if (findSymbol(info.ticker)) choose(info.ticker); });
       widget.activeChart().onIntervalChanged().subscribe(null, value => setInterval(Number(value)));
@@ -984,12 +993,12 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
   const candles = chart?.candles || [];
   const last = candles.at(-1);
   const trades = detail?.trades || [];
-  return h(Card, { id: "trading-chart", className: "trading-panel" },
-    h(CardHeader, null,
-      h("div", null, h(CardDescription, null, networkLabel + " · USD · GeckoTerminal")),
+  return h(Card, { id: "trading-chart", className: "trading-panel compact" },
+    h(CardHeader, { className: "compact" },
+      h(CardDescription, null, networkLabel + " · GeckoTerminal"),
       h("div", { className: "chart-header-status" },
         chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
-        chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT"))),
+        chart?.observed_at && h("small", null, "Checked " + time(chart.observed_at) + " WAT"))),
     h(CardContent, null,
       h("div", { className: "chart-summary" },
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open")),

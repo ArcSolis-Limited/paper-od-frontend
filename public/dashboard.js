@@ -206,9 +206,9 @@ function Metric({ label, value, detail, icon, variant }) {
 
 function HeaderStat({ label, value, detail, icon }) {
   return h("div", { className: "header-stat" },
-    h("div", { className: "header-stat-top" }, h("span", null, label), h(Icon, { name: icon, size: 13 })),
+    h("span", { className: "header-stat-label" }, label),
     h("strong", { className: "header-stat-value" }, value),
-    h("span", { className: "header-stat-detail" }, detail));
+    detail && h("span", { className: "header-stat-detail" }, detail));
 }
 
 function ChainSwitcher({ network, select }) {

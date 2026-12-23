@@ -27,6 +27,104 @@ const time = (seconds) => new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/L
 const change = (x) => x == null ? "—" : (x > 0 ? "+" : "") + Number(x).toFixed(2) + "%";
 const age = (x) => x == null || x < 0 ? "—" : x < 60 ? x + "s" : x < 3600 ? Math.floor(x / 60) + "m" : Math.floor(x / 3600) + "h " + Math.floor(x / 60) % 60 + "m";
 const shorten = (mint) => mint.slice(0, 5) + "…" + mint.slice(-5);
+
+// Real-time trade streaming via WebSocket
+const TRADE_STREAM_URL = "wss://ws.overnightdesk.arc-solis.com:18770";
+const RECONNECT_DELAY = 5000;
+
+function useTradeStream(chain, poolId, maxSwaps = 100) {
+  const [swaps, setSwaps] = useState([]);
+  const [connected, setConnected] = useState(false);
+  const wsRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  const connect = useCallback(() => {
+    if (!mountedRef.current) return;
+    try {
+      const ws = new WebSocket(TRADE_STREAM_URL);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (!mountedRef.current) return;
+        setConnected(true);
+        console.log("[trade-stream] Connected");
+        ws.send(JSON.stringify({ type: "getStatus" }));
+      };
+
+      ws.onclose = () => {
+        if (!mountedRef.current) return;
+        setConnected(false);
+        console.log("[trade-stream] Disconnected");
+        reconnectTimerRef.current = setTimeout(connect, RECONNECT_DELAY);
+      };
+
+      ws.onerror = (err) => {
+        console.error("[trade-stream] WebSocket error:", err);
+      };
+
+      ws.onmessage = (event) => {
+        if (!mountedRef.current) return;
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === "swap") {
+            const swap = data;
+            if (chain && swap.chain !== chain) return;
+            if (poolId && swap.poolId !== poolId) return;
+            setSwaps(prev => {
+              const updated = [swap, ...prev];
+              if (updated.length > maxSwaps) updated.pop();
+              return updated;
+            });
+          }
+          if (data.type === "init" && poolId) {
+            const recentSwaps = (data.recentSwaps || []).filter(s => s.chain === chain && s.poolId === poolId).slice(0, maxSwaps);
+            setSwaps(recentSwaps);
+          }
+        } catch (err) {
+          console.error("[trade-stream] Parse error:", err);
+        }
+      };
+    } catch (err) {
+      console.error("[trade-stream] Connection error:", err);
+      reconnectTimerRef.current = setTimeout(connect, RECONNECT_DELAY);
+    }
+  }, [chain, poolId, maxSwaps]);
+
+  useEffect(() => {
+    setSwaps([]);
+    setConnected(false);
+    if (!chain || !poolId) return;
+    mountedRef.current = true;
+    connect();
+    return () => {
+      mountedRef.current = false;
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      if (wsRef.current) {
+        wsRef.current.onclose = wsRef.current.onmessage = wsRef.current.onopen = null;
+        wsRef.current.close();
+      }
+    };
+  }, [connect, chain, poolId]);
+
+  return { swaps, connected };
+}
+
+function swapToTrade(swap) {
+  const amount0 = BigInt(swap.amount0);
+  const side = amount0 > 0n ? "sell" : "buy";
+  return {
+    id: swap.txHash + "-" + swap.blockNumber,
+    at: new Date(swap.timestamp).toISOString(),
+    side,
+    hash: swap.txHash,
+    amount: Math.abs(Number(amount0) / 1e18),
+    usd: null,
+    maker: swap.sender,
+    pool: swap.poolId,
+  };
+}
+
 const icons = {
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
   bellOff: "m3 3 18 18M10 20a2 2 0 0 0 4 0M7 7c-1 2-1 5-2 7l-2 3h13m2-4V8a6 6 0 0 0-9-5",
@@ -901,6 +999,113 @@ function EventTable({ title, description, events, network, empty, showPnl = fals
           h(TableCell, null, row.reason || "—")))))));
 }
 
+function TradeStreamTable({ chain, poolId, network, bookEvents }) {
+  const [filter, setFilter] = useState("all");
+  const { swaps, connected } = useTradeStream(chain, poolId);
+
+  // Merge real-time swaps with polled bookEvents, dedupe by id
+  const streamTrades = swaps.map(swapToTrade);
+  const allTrades = [...streamTrades, ...(bookEvents || [])];
+  const seen = new Set();
+  const deduped = allTrades.filter(trade => {
+    if (seen.has(trade.id)) return false;
+    seen.add(trade.id);
+    return true;
+  });
+
+  // Apply filter
+  const filtered = deduped.filter(trade =>
+    filter === "all" || trade.side === filter
+  );
+
+  const filterButtons = [["all", "All"], ["buy", "Buy"], ["sell", "Sell"]];
+  const explorer = EXPLORERS[network] || "https://etherscan.io";
+
+  const formatTime = (isoString) => {
+    try {
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Lagos",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      }).format(new Date(isoString));
+    } catch {
+      return "—";
+    }
+  };
+
+  return h(Card, { className: "feed-card" },
+    h(CardHeader, null,
+      h("div", null,
+        h(CardTitle, null,
+          h("span", { className: "stream-title" },
+            "Pool trades",
+            h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
+              "\u2022"
+            )
+          )
+        ),
+        h(CardDescription, null,
+          connected
+            ? "Real-time DEX swap events via WebSocket"
+            : "Recent recorded activity for the selected chain."
+        )
+      ),
+      h(Badge, { variant: "secondary" },
+        filtered.length + (filtered.length === 1 ? " trade" : " trades")
+      )
+    ),
+    h(CardContent, null,
+      h("div", { className: "feed-controls" },
+        h("div", { className: "filters", role: "group", "aria-label": "Filter trades" },
+          filterButtons.map(([id, label]) =>
+            h(Button, {
+              key: id,
+              type: "button",
+              className: filter === id ? "selected" : "",
+              "aria-pressed": filter === id,
+              onClick: () => setFilter(id)
+            }, label)
+          )
+        )
+      ),
+      filtered.length
+        ? h(Table, null,
+            h(TableHeader, null, h(TableRow, null,
+              ["Time (WAT)", "Side", "Amount", "Maker", "Tx"].map(col =>
+                h(TableHead, { key: col, scope: "col" }, col)
+              )
+            )),
+            h(TableBody, null, filtered.slice(0, 100).map((row, idx) =>
+              h(TableRow, { key: row.id || idx },
+                h(TableCell, null, formatTime(row.at)),
+                h(TableCell, null, h(Direction, { action: row.side })),
+                h(TableCell, null, row.amount != null ? row.amount.toFixed(4) : "—"),
+                h(TableCell, null,
+                  row.maker
+                    ? h("span", { className: "maker-address" }, shorten(row.maker))
+                    : "—"
+                ),
+                h(TableCell, null,
+                  row.hash
+                    ? h("a", {
+                        href: explorer + "/tx/" + row.hash,
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                        className: "tx-link"
+                      }, shorten(row.hash), h(Icon, { name: "arrow", size: 12 }))
+                    : "—"
+                )
+              )
+            ))
+          )
+        : h("p", { className: "empty", role: "status" },
+            poolId ? "Waiting for trades…" : "No pool activity recorded for this chain."
+          )
+    )
+  );
+}
+
 function PaperActions({ events }) {
   return h(Card, { className: "feed-card" },
     h(CardHeader, null,
@@ -930,10 +1135,11 @@ function DeskFeed({ solana, info, book, coin, detail, chart, network, failure, o
   const chartEvents = info.chart_events || [];
   const sessionEvents = info.events || [];
   const bookEvents = book?.events || [];
+  const poolId = coin?.pool || book?.position?.pool;
   const panels = {
     "Trades": solana
       ? h(MarketActivity, { coin, detail, trades, fomoUrl, network })
-      : h(EventTable, { title: "Pool trades", description: "Recent recorded activity for the selected chain.", events: bookEvents, network, empty: "No pool activity recorded for this chain.", showPnl: true }),
+      : h(TradeStreamTable, { chain: network, poolId, network, bookEvents }),
     "Fills": solana
       ? h(PaperActions, { events: chartEvents })
       : h(ChainFills, { network, events: bookEvents }),

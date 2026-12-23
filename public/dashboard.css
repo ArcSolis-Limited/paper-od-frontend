@@ -104,6 +104,14 @@ nav svg { color:#d591f5 }
 .badge.danger { color:#ffc0cb; background:#49283c; border-color:#6f3c56 }
 .feed-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; color:var(--muted); font-size:11px; margin-top:10px }
 .empty { padding:18px 10px; text-align:center; color:var(--muted); font-size:12px }
+.stream-title { display:inline-flex; align-items:center; gap:8px }
+.stream-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#ff9cb5; margin-left:4px; flex:none }
+.stream-dot.connected { background:var(--green); box-shadow:0 0 6px var(--green) }
+.maker-address { font-family:monospace; font-size:11px }
+.tx-link { display:inline-flex; align-items:center; gap:4px }
+.tx-link svg { color:var(--muted); flex:none }
+.tx-link:hover, .tx-link:focus-visible { color:var(--cyan) }
+.tx-link:hover svg, .tx-link:focus-visible svg { color:var(--cyan) }
 .decisions { margin-top:14px; scroll-margin-top:18px }
 .decision { display:grid; grid-template-columns:65px 1fr auto; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--border) }
 .decision strong,.decision small { display:block; overflow-wrap:anywhere }
@@ -204,8 +212,8 @@ nav svg { color:#d591f5 }
   border:solid currentColor; border-width:0 0 2px; border-radius:0 0 60% 60%;
 }
 .bot-accessory { position:absolute; pointer-events:none; }
-/* impeccable: ignore-value side-tab - bot character accessory (not a UI sidebar), part of the scanner bot design */
 .bot-character[data-character="scanner"] .bot-accessory {
+  /* impeccable: ignore-value side-tab - bot character accessory (not a UI sidebar), part of the scanner bot design */
   top:0; left:19%; width:7%; height:28%; background:#206a74; border-radius:5px; transform:rotate(-23deg);
   box-shadow:inset 2px 0 0 #a4f8f56e;
 }
@@ -566,8 +574,8 @@ nav svg { color:#d591f5 }
 [data-theme="light"] .badge.info { background:#e1f3fa; color:#185774; border-color:#c5e5ef }
 [data-theme="light"] .badge.danger { background:#fae4eb; color:#8d3152; border-color:#f0cdd9 }
 
-/* impeccable: ignore-value overused-font Geist - brand font, intentional consistency */
 @font-face {
+  /* impeccable: ignore-value overused-font Geist - brand font, intentional consistency */
   font-family: Geist;
   src: url("/vendor/geist.woff2") format("woff2");
   font-weight: 100 900;

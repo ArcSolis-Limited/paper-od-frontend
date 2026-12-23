@@ -967,7 +967,7 @@ function TradingViewChart({ rows, coin, network, theme, interval, choose, setInt
       hide_legend: false,
       supported_resolutions: resolutions,
       enabled_features: ["use_localstorage_for_settings", "disable_resolution_replacement"],
-      disabled_features: ["header_widget", "header_symbol_search", "header_compare", "display_market_status", "widget_logo", "left_toolbar"]
+      disabled_features: ["header_widget", "header_symbol_search", "header_compare", "display_market_status", "widget_logo"]
     });
     widget.onChartReady(() => {
       widget.activeChart().onSymbolChanged().subscribe(null, info => { if (findSymbol(info.ticker)) choose(info.ticker); });

@@ -111,17 +111,35 @@ function useTradeStream(chain, poolId, maxSwaps = 100) {
 }
 
 function swapToTrade(swap) {
-  const amount0 = BigInt(swap.amount0);
-  const side = amount0 > 0n ? "sell" : "buy";
+  // Handle both EVM and Solana swap formats
+  const chain = swap.chain;
+  
+  // EVM format: amount0, amount1, sender
+  if (swap.amount0 !== undefined) {
+    const amount0 = BigInt(swap.amount0);
+    const side = amount0 > 0n ? "sell" : "buy";
+    return {
+      id: swap.txHash + "-" + swap.blockNumber,
+      at: new Date(swap.timestamp).toISOString(),
+      side,
+      hash: swap.txHash,
+      amount: Math.abs(Number(amount0) / 1e18),
+      usd: null,
+      maker: swap.sender,
+      pool: swap.poolId,
+    };
+  }
+  
+  // Solana format: from logs subscription
   return {
-    id: swap.txHash + "-" + swap.blockNumber,
-    at: new Date(swap.timestamp).toISOString(),
-    side,
-    hash: swap.txHash,
-    amount: Math.abs(Number(amount0) / 1e18),
-    usd: null,
-    maker: swap.sender,
-    pool: swap.poolId,
+    id: swap.signature || swap.txHash + "-" + (swap.slot || swap.blockNumber || 0),
+    at: new Date(swap.timestamp || Date.now()).toISOString(),
+    side: swap.side || "buy", // parsed by backend
+    hash: swap.signature || swap.txHash,
+    amount: swap.tokenAmount || null,
+    usd: swap.usdAmount || null,
+    maker: swap.wallet || swap.sender || null,
+    pool: swap.poolId || null,
   };
 }
 
@@ -1006,13 +1024,15 @@ function EventTable({ title, description, events, network, empty, showPnl = fals
           h(TableCell, null, row.reason || "—")))))));
 }
 
-function TradeStreamTable({ chain, poolId, network, bookEvents }) {
+function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, detail, trades }) {
   const [filter, setFilter] = useState("all");
   const { swaps, connected } = useTradeStream(chain, poolId);
 
-  // Merge real-time swaps with polled bookEvents, dedupe by id
+  // For Solana, merge websocket swaps with polled trades from GeckoTerminal
+  // For EVM, merge with bookEvents
   const streamTrades = swaps.map(swapToTrade);
-  const allTrades = [...streamTrades, ...(bookEvents || [])];
+  const baseTrades = solana ? (trades || []) : (bookEvents || []);
+  const allTrades = [...streamTrades, ...baseTrades];
   const seen = new Set();
   const deduped = allTrades.filter(trade => {
     if (seen.has(trade.id)) return false;
@@ -1144,9 +1164,7 @@ function DeskFeed({ solana, info, book, coin, detail, chart, network, failure, o
   const bookEvents = book?.events || [];
   const poolId = coin?.pool || book?.position?.pool;
   const panels = {
-    "Trades": solana
-      ? h(MarketActivity, { coin, detail, trades, fomoUrl, network })
-      : h(TradeStreamTable, { chain: network, poolId, network, bookEvents }),
+    "Trades": h(TradeStreamTable, { chain: network, poolId, network, bookEvents, solana, coin, detail, trades: solana ? trades : undefined }),
     "Fills": solana
       ? h(PaperActions, { events: chartEvents })
       : h(ChainFills, { network, events: bookEvents }),

@@ -204,6 +204,7 @@ nav svg { color:#d591f5 }
   border:solid currentColor; border-width:0 0 2px; border-radius:0 0 60% 60%;
 }
 .bot-accessory { position:absolute; pointer-events:none; }
+/* impeccable: ignore-value side-tab - bot character accessory (not a UI sidebar), part of the scanner bot design */
 .bot-character[data-character="scanner"] .bot-accessory {
   top:0; left:19%; width:7%; height:28%; background:#206a74; border-radius:5px; transform:rotate(-23deg);
   box-shadow:inset 2px 0 0 #a4f8f56e;
@@ -565,6 +566,7 @@ nav svg { color:#d591f5 }
 [data-theme="light"] .badge.info { background:#e1f3fa; color:#185774; border-color:#c5e5ef }
 [data-theme="light"] .badge.danger { background:#fae4eb; color:#8d3152; border-color:#f0cdd9 }
 
+/* impeccable: ignore-value overused-font Geist - brand font, intentional consistency */
 @font-face {
   font-family: Geist;
   src: url("/vendor/geist.woff2") format("woff2");

@@ -390,7 +390,7 @@ function readNoticePrefs() {
   catch { return DEFAULT_NOTICE_PREFS; }
 }
 function readNoticeHistory() {
-  try { const value = JSON.parse(localStorage.getItem(NOTICE_HISTORY_KEY) || "[]"); return Array.isArray(value) ? value.slice(0, 50) : []; }
+  try { const value = JSON.parse(localStorage.getItem(NOTICE_HISTORY_KEY) || "[]"); return Array.isArray(value) ? value.slice(0, 200) : []; }
   catch { return []; }
 }
 function ToastStack({ notices, setNotices, exitMessage, failure, onDismissExit }) {
@@ -432,7 +432,7 @@ function NotificationCenter({ prefs, setPrefs, history }) {
         h("div", { className: "notification-history" },
           h("strong", null, "History"),
           history.length
-            ? history.slice(0, 12).map(item => h("div", { className: "notification-history-item", key: item.id },
+            ? history.slice(0, 200).map(item => h("div", { className: "notification-history-item", key: item.id },
                 h("span", null, item.message),
                 h("small", null, new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))))
             : h("p", { className: "empty" }, "Transaction outcomes and bot alerts will appear here."))
@@ -894,7 +894,7 @@ function EventTable({ title, description, events, network, empty, showPnl = fals
         h(TableHeader, null, h(TableRow, null,
           ["Time (WAT)", "Side", "Pool", "Amount", showPnl ? "P/L" : "Reason"].map((column) =>
             h(TableHead, { key: column, scope: "col" }, column)))),
-        h(TableBody, null, events.slice(0, 50).map((row, index) => h(TableRow, { key: (row.at || row.minute) + ":" + index },
+        h(TableBody, null, events.slice(0, 200).map((row, index) => h(TableRow, { key: (row.at || row.minute) + ":" + index },
           h(TableCell, null, row.at ? time(row.at) : "Minute " + row.minute),
           h(TableCell, null, h(Direction, { action: row.side || row.action })),
           h(TableCell, null, row.pool
@@ -916,7 +916,7 @@ function PaperActions({ events }) {
         ? h(Table, null,
             h(TableHeader, null, h(TableRow, null,
               ["Time (WAT)", "Side", "Mint", "Reason"].map((column) => h(TableHead, { key: column, scope: "col" }, column)))),
-            h(TableBody, null, events.slice(0, 50).map((row, index) => h(TableRow, { key: row.at + ":" + index },
+            h(TableBody, null, events.slice(0, 200).map((row, index) => h(TableRow, { key: row.at + ":" + index },
               h(TableCell, null, time(row.at)),
               h(TableCell, null, h(Direction, { action: row.side || row.action })),
               h(TableCell, null, h(CoinLink, { mint: row.mint, label: row.mint }, h("span", null, shorten(row.mint)))),

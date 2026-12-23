@@ -7,8 +7,8 @@
   // API origin for backend requests
   // Set by deployment: window.overnightDeskConfig.apiOrigin = "https://api-paper-overnight-desk.arc-solis.com";
   
-  // Trade stream WebSocket URL (optional, defaults in dashboard.js)
-  // For Solana: window.overnightDeskConfig.tradeStreamUrl = "wss://api-paper-overnight-desk.arc-solis.com:18766/trades";
+  // Trade stream WebSocket URL for Solana
+  window.overnightDeskConfig.tradeStreamUrl = "wss://api-paper-overnight-desk.arc-solis.com:18766";
   
   // Example development override:
   // window.overnightDeskConfig = {

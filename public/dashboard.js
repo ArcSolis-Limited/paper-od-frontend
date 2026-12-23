@@ -29,7 +29,12 @@ const age = (x) => x == null || x < 0 ? "—" : x < 60 ? x + "s" : x < 3600 ? Ma
 const shorten = (mint) => mint.slice(0, 5) + "…" + mint.slice(-5);
 
 // Real-time trade streaming via WebSocket
-const TRADE_STREAM_URL = "wss://ws.overnightdesk.arc-solis.com:18770";
+// EVM chains use the main trade stream server
+const EVM_TRADE_STREAM_URL = "wss://ws.overnightdesk.arc-solis.com:18770";
+// Solana uses the new paper backend WebSocket endpoint
+const SOLANA_TRADE_STREAM_URL = window.overnightDeskConfig?.tradeStreamUrl || 
+  import.meta?.env?.VITE_TRADE_STREAM_URL ||
+  "wss://api-paper-overnight-desk.arc-solis.com:18766/trades";
 const RECONNECT_DELAY = 5000;
 
 function useTradeStream(chain, poolId, maxSwaps = 100) {
@@ -39,16 +44,19 @@ function useTradeStream(chain, poolId, maxSwaps = 100) {
   const reconnectTimerRef = useRef(null);
   const mountedRef = useRef(true);
 
+  // Select URL based on chain
+  const streamUrl = chain === "solana" ? SOLANA_TRADE_STREAM_URL : EVM_TRADE_STREAM_URL;
+
   const connect = useCallback(() => {
     if (!mountedRef.current) return;
     try {
-      const ws = new WebSocket(TRADE_STREAM_URL);
+      const ws = new WebSocket(streamUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (!mountedRef.current) return;
         setConnected(true);
-        console.log("[trade-stream] Connected");
+        console.log("[trade-stream] Connected to", streamUrl);
         ws.send(JSON.stringify({ type: "getStatus" }));
       };
 
@@ -77,8 +85,10 @@ function useTradeStream(chain, poolId, maxSwaps = 100) {
               return updated;
             });
           }
-          if (data.type === "init" && poolId) {
-            const recentSwaps = (data.recentSwaps || []).filter(s => s.chain === chain && s.poolId === poolId).slice(0, maxSwaps);
+          if (data.type === "init") {
+            const recentSwaps = (data.recentSwaps || [])
+              .filter(s => (!chain || s.chain === chain) && (!poolId || s.poolId === poolId))
+              .slice(0, maxSwaps);
             setSwaps(recentSwaps);
           }
         } catch (err) {
@@ -89,7 +99,7 @@ function useTradeStream(chain, poolId, maxSwaps = 100) {
       console.error("[trade-stream] Connection error:", err);
       reconnectTimerRef.current = setTimeout(connect, RECONNECT_DELAY);
     }
-  }, [chain, poolId, maxSwaps]);
+  }, [chain, poolId, maxSwaps, streamUrl]);
 
   useEffect(() => {
     setSwaps([]);
@@ -1084,24 +1094,24 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
 
   return h(Card, { className: "feed-card" },
     h(CardHeader, null,
-      h("div", { className: "card-header-row" },
-        h("div", null,
-          h(CardTitle, null,
-            h("span", { className: "stream-title" },
-              "Pool trades",
-              !solana && h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
-                "\u2022"
-              )
+    h("div", { className: "card-header-row" },
+      h("div", null,
+        h(CardTitle, null,
+          h("span", { className: "stream-title" },
+            "Pool trades",
+            h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
+              "•"
             )
-          ),
-          h(CardDescription, null,
-            solana
-              ? "Pool swaps sampled from GeckoTerminal"
-              : connected
-                ? "Real-time DEX swap events"
-                : "Recent recorded activity for the selected chain."
           )
         ),
+        h(CardDescription, null,
+          connected
+            ? "Real-time DEX swap events"
+            : solana
+              ? "Pool swaps sampled from GeckoTerminal"
+              : "Recent recorded activity for the selected chain."
+        )
+      ),
         h("div", { className: "card-header-right" },
           h("div", { className: "trade-filters", role: "group", "aria-label": "Filter trades" },
             filterButtons.map(([id, label]) =>

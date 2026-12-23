@@ -1479,13 +1479,13 @@ function App({ onSignOut }) {
           h("div", { className: "desk-layout" },
             h("div", { className: "desk-chart-column" },
               h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
-                events, network, networkLabel, notify })),
+                events, network, networkLabel, notify }),
+              h(DeskFeed, { solana, info, book, coin, detail, chart, network, failure, onExit: exitPosition, exiting: exitBusy, choose })),
             h("aside", { className: "desk-risk-column desk-risk-column--narrow", "aria-label": "Risk settings" },
               !solana && mint && pool && h("desk-security", { network, token: mint, pool, price: coin?.price, liquidity: coin?.liquidity, report: JSON.stringify(coin?.security) }),
               info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
-                update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }))),
-          h(DeskFeed, { solana, info, book, coin, detail, chart, network, failure, onExit: exitPosition, exiting: exitBusy, choose }))),
-    h(ToastStack, { notices, setNotices, exitMessage, failure, onDismissExit: () => setExitMessage("") }),
+                update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) })))),
+        h(ToastStack, { notices, setNotices, exitMessage, failure, onDismissExit: () => setExitMessage("") })),
     h(DeskChat));
 
 }

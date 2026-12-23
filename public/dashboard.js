@@ -1072,39 +1072,41 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
 
   return h(Card, { className: "feed-card" },
     h(CardHeader, null,
-      h("div", null,
-        h(CardTitle, null,
-          h("span", { className: "stream-title" },
-            "Pool trades",
-            h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
-              "\u2022"
+      h("div", { className: "card-header-row" },
+        h("div", null,
+          h(CardTitle, null,
+            h("span", { className: "stream-title" },
+              "Pool trades",
+              h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
+                "\u2022"
+              )
             )
+          ),
+          h(CardDescription, null,
+            connected
+              ? "Real-time DEX swap events via WebSocket"
+              : "Recent recorded activity for the selected chain."
           )
         ),
-        h(CardDescription, null,
-          connected
-            ? "Real-time DEX swap events via WebSocket"
-            : "Recent recorded activity for the selected chain."
+        h("div", { className: "card-header-right" },
+          h("div", { className: "trade-filters", role: "group", "aria-label": "Filter trades" },
+            filterButtons.map(([id, label]) =>
+              h(Button, {
+                key: id,
+                type: "button",
+                className: filter === id ? "selected" : "",
+                "aria-pressed": filter === id,
+                onClick: () => setFilter(id)
+              }, label)
+            )
+          ),
+          h(Badge, { variant: "secondary" },
+            filtered.length + (filtered.length === 1 ? " trade" : " trades")
+          )
         )
-      ),
-      h(Badge, { variant: "secondary" },
-        filtered.length + (filtered.length === 1 ? " trade" : " trades")
       )
     ),
     h(CardContent, null,
-      h("div", { className: "feed-controls" },
-        h("div", { className: "filters", role: "group", "aria-label": "Filter trades" },
-          filterButtons.map(([id, label]) =>
-            h(Button, {
-              key: id,
-              type: "button",
-              className: filter === id ? "selected" : "",
-              "aria-pressed": filter === id,
-              onClick: () => setFilter(id)
-            }, label)
-          )
-        )
-      ),
       filtered.length
         ? h(Table, null,
             h(TableHeader, null, h(TableRow, null,

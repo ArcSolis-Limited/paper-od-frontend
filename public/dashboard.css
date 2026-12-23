@@ -1304,3 +1304,6 @@ body { background:var(--background); }
 .stream-status.connected { background:#22c55e; box-shadow:0 0 6px #22c55e; }
 .stream-status.polled { background:#eab308; box-shadow:0 0 4px #eab308; }
 .stream-status.disconnected { background:var(--muted); }
+.card-header-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; width:100%; }
+.card-header-row .card-header-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.card-header-row .trade-filters { margin-left:0; }

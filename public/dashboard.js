@@ -1040,8 +1040,20 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
   // For Solana, merge websocket swaps with polled trades from GeckoTerminal
   // For EVM, merge with bookEvents
   const streamTrades = swaps.map(swapToTrade);
-  const baseTrades = solana ? (trades || []) : (bookEvents || []);
-  const allTrades = [...streamTrades, ...baseTrades];
+  
+  // Convert GeckoTerminal trades to common format for Solana
+  const geckoTrades = solana ? (trades || []).map(trade => ({
+    id: trade.id || trade.tx,
+    at: new Date(trade.time * 1000).toISOString(),
+    side: trade.side,
+    hash: trade.tx,
+    amount: null, // GeckoTerminal doesn't provide token amount
+    usd: trade.usd,
+    maker: trade.wallet,
+    pool: null,
+  })) : (bookEvents || []);
+  
+  const allTrades = [...streamTrades, ...geckoTrades];
   const seen = new Set();
   const deduped = allTrades.filter(trade => {
     if (seen.has(trade.id)) return false;
@@ -1077,15 +1089,17 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
           h(CardTitle, null,
             h("span", { className: "stream-title" },
               "Pool trades",
-              h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
+              !solana && h("span", { className: connected ? "stream-dot connected" : "stream-dot" },
                 "\u2022"
               )
             )
           ),
           h(CardDescription, null,
-            connected
-              ? "Real-time DEX swap events via WebSocket"
-              : "Recent recorded activity for the selected chain."
+            solana
+              ? "Pool swaps sampled from GeckoTerminal"
+              : connected
+                ? "Real-time DEX swap events"
+                : "Recent recorded activity for the selected chain."
           )
         ),
         h("div", { className: "card-header-right" },
@@ -1110,15 +1124,19 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
       filtered.length
         ? h(Table, null,
             h(TableHeader, null, h(TableRow, null,
-              ["Time (WAT)", "Side", "Amount", "Maker", "Tx"].map(col =>
-                h(TableHead, { key: col, scope: "col" }, col)
-              )
+              solana
+                ? ["Time (WAT)", "Side", "USD", "Wallet", "Tx"].map(col =>
+                    h(TableHead, { key: col, scope: "col" }, col))
+                : ["Time (WAT)", "Side", "Amount", "Maker", "Tx"].map(col =>
+                    h(TableHead, { key: col, scope: "col" }, col))
             )),
             h(TableBody, null, filtered.slice(0, 100).map((row, idx) =>
               h(TableRow, { key: row.id || idx },
                 h(TableCell, null, formatTime(row.at)),
                 h(TableCell, null, h(Direction, { action: row.side })),
-                h(TableCell, null, row.amount != null ? row.amount.toFixed(4) : "—"),
+                solana
+                  ? h(TableCell, null, row.usd != null ? "$" + row.usd.toFixed(2) : "—")
+                  : h(TableCell, null, row.amount != null ? row.amount.toFixed(4) : "—"),
                 h(TableCell, null,
                   row.maker
                     ? h("span", { className: "maker-address" }, shorten(row.maker))

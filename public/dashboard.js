@@ -846,7 +846,7 @@ function TradingViewChart({ rows, coin, network, theme, interval, choose, setInt
   return h("div", { ref: host, className: "tradingview-chart", "aria-label": "TradingView advanced chart" });
 }
 
-function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel, notify }) {
+function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval, events, open, theme, network, networkLabel, notify, securityPanel }) {
   const [requestedScale, setRequestedScale] = useState("price");
   const [height, setHeight] = useState(() => {
     try {
@@ -860,17 +860,13 @@ function TradingChart({ rows, coin, choose, chart, detail, interval, setInterval
   }, [height]);
   const candles = chart?.candles || [];
   const last = candles.at(-1);
-  const fomoUrl = network === "solana" && coin && "https://fomo.family/tokens/solana/" + coin.mint;
   const trades = detail?.trades || [];
   return h(Card, { id: "trading-chart", className: "trading-panel" },
     h(CardHeader, null,
       h("div", null, h(CardDescription, null, networkLabel + " · USD · GeckoTerminal")),
-      h("div", { className: "chart-header-right" },
-        fomoUrl && h("a", { className: "fomo-link chart-header-link", href: fomoUrl,
-          target: "_blank", rel: "noopener noreferrer" }, "Open in Fomo ", h(Icon, { name: "arrow", size: 14 })),
-        h("div", { className: "chart-header-status" },
-          chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
-          chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT")))),
+      h("div", { className: "chart-header-status" },
+        chart?.stale && h(Badge, { variant: "warning" }, last ? "Candles delayed" : "Candles unavailable"),
+        chart?.observed_at && h("small", null, "Candles checked " + time(chart.observed_at) + " WAT"))),
     h(CardContent, null,
       h("div", { className: "chart-summary" },
         coin && open.includes(coin.id) && h(Badge, { variant: "positive" }, "Paper position open")),
@@ -925,17 +921,16 @@ function PaperActions({ events }) {
 }
 
 function DeskFeed({ solana, info, book, coin, detail, chart, network, failure, onExit, exiting, choose }) {
-  const [tab, setTab] = useState("Live pools");
-  const tabs = ["Live pools", "Trades", "Fills", "Decisions", "Bots", "Overview"];
+  const [tab, setTab] = useState("Trades");
+  const tabs = solana
+    ? ["Trades", "Fills", "Decisions", "Activity", "Audits", "Bots"]
+    : ["Trades", "Fills", "Decisions", "Activity", "Audits"];
   const fomoUrl = solana && coin ? "https://fomo.family/tokens/solana/" + coin.mint : null;
   const trades = detail?.trades || [];
   const chartEvents = info.chart_events || [];
   const sessionEvents = info.events || [];
   const bookEvents = book?.events || [];
   const panels = {
-    "Live pools": solana
-      ? h(CoinFeed, { rows: info.rows || [], lastRefresh: info.now, choose })
-      : h(ChainPools, { network, book, now: info.now, choose, onExit, exiting }),
     "Trades": solana
       ? h(MarketActivity, { coin, detail, trades, fomoUrl, network })
       : h(EventTable, { title: "Pool trades", description: "Recent recorded activity for the selected chain.", events: bookEvents, network, empty: "No pool activity recorded for this chain.", showPnl: true }),
@@ -947,14 +942,17 @@ function DeskFeed({ solana, info, book, coin, detail, chart, network, failure, o
           h(Decisions, { events: sessionEvents }),
           h(ScreeningHistory, { rows: info.screening_history || [] }))
       : h(EventTable, { title: "Paper decisions", description: "Session decisions for the selected chain.", events: bookEvents, network, empty: "No paper decisions recorded for this chain.", showPnl: true }),
-    "Bots": solana
-      ? h(WorkerActivity, { data: info, chart, coin, disconnected: failure })
-      : h("div", { className: "empty" }, "Bot activity is reported by the Solana paper session."),
-    "Overview": solana
+    "Activity": solana
+      ? h(CoinFeed, { rows: info.rows || [], lastRefresh: info.now, choose })
+      : h(ChainPools, { network, book, now: info.now, choose, onExit, exiting }),
+    "Audits": solana
       ? h("div", { className: "overview-grid" },
           h(EquityChart, { points: info.points || [], starting: info.starting_cash }),
           h(Market, { data: info }))
       : h("div", { className: "empty" }, "No Solana equity or market overview for this chain."),
+    "Bots": solana
+      ? h(WorkerActivity, { data: info, chart, coin, disconnected: failure })
+      : null,
   };
   return h("section", { className: "desk-feed", "aria-label": "Desk activity" },
     h("div", { className: "feed-tabs", role: "tablist", "aria-label": "Desk activity" },
@@ -1460,14 +1458,15 @@ function App({ onSignOut }) {
   return h("div", { className: "desk-shell" },
       h("a", { className: "skip-link", href: "#dashboard" }, "Skip to dashboard"),
       h("header", { className: "page-header page-header--dock" },
-        h(ChainSwitcher, { network, select: selectNetwork }),
-        h("div", { className: "header-stats" },
+        h("div", { className: "header-stats header-stats--left" },
           h(HeaderStat, { label: "Portfolio", value: money(portfolioValue),
             detail: solana ? "Solana paper equity" : networkLabel + " paper cash", icon: "wallet" }),
           h(HeaderStat, { label: "Indexed pools", value: String(poolCount),
             detail: lastScan ? "Last scan " + time(lastScan) + " WAT" : "Waiting for scan", icon: "radar" }),
           h(HeaderStat, { label: "Positions", value: String(openCount),
             detail: positionName ? positionName + " open" : "Flat", icon: "activity" })),
+        h("div", { className: "header-chain-center" },
+          h(ChainSwitcher, { network, select: selectNetwork })),
         h(Menubar, { className: "header-badges header-badges--right", role: "group", "aria-label": "Desk controls" },
           h(Status, { status: failure ? "offline" : feedReady ? "online" : "maintenance" }, feedBadge),
           h(ThemeSwitcher, { value: preference, onChange: setPreference }),
@@ -1480,9 +1479,9 @@ function App({ onSignOut }) {
           h("div", { className: "desk-layout" },
             h("div", { className: "desk-chart-column" },
               h(TradingChart, { rows: chartRows, coin, choose, chart, detail, interval, setInterval, open, theme,
-                events, network, networkLabel, notify })),
-            h("aside", { className: "desk-risk-column", "aria-label": "Risk settings" },
-              !solana && mint && pool && h("desk-security", { network, token: mint, pool, price: coin?.price, liquidity: coin?.liquidity, report: JSON.stringify(coin?.security) }),
+                events, network, networkLabel, notify }),
+              !solana && mint && pool && h("desk-security", { network, token: mint, pool, price: coin?.price, liquidity: coin?.liquidity, report: JSON.stringify(coin?.security) })),
+            h("aside", { className: "desk-risk-column desk-risk-column--narrow", "aria-label": "Risk settings" },
               info.paper_risk && h(PaperRisk, { key: network, network, label: networkLabel, settings: info.paper_risk[network] || {}, notify,
                 update: (id, values) => setData(previous => ({ ...previous, paper_risk: { ...previous.paper_risk, [id]: values } })) }))),
           h(DeskFeed, { solana, info, book, coin, detail, chart, network, failure, onExit: exitPosition, exiting: exitBusy, choose }))),

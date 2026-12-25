@@ -7,12 +7,6 @@
   // API origin for backend requests
   // Set by deployment: window.overnightDeskConfig.apiOrigin = "https://api-paper-overnight-desk.arc-solis.com";
   
-  // Trade stream WebSocket URL for Solana
-  window.overnightDeskConfig.tradeStreamUrl = "wss://api-paper-overnight-desk.arc-solis.com:18766";
-  
-  // Example development override:
-  // window.overnightDeskConfig = {
-  //   apiOrigin: "http://localhost:8765",
-  //   tradeStreamUrl: "ws://localhost:18766"
-  // };
+  // Trade stream WebSocket URL for Solana is now proxied through Caddy
+  // URL: wss://api-paper-overnight-desk.arc-solis.com/trades
 })();

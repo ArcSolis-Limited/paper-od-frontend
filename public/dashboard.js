@@ -30,8 +30,13 @@ const shorten = (mint) => mint.slice(0, 5) + "…" + mint.slice(-5);
 
 // Real-time trade streaming via WebSocket
 // Both EVM and Solana use Caddy proxies on the paper EC2
-const EVM_TRADE_STREAM_URL = "wss://api-paper-overnight-desk.arc-solis.com/trades/evm";
-const SOLANA_TRADE_STREAM_URL = "wss://api-paper-overnight-desk.arc-solis.com/trades";
+// Configurable via environment variables
+const EVM_TRADE_STREAM_URL = window.overnightDeskConfig?.evmTradeStreamUrl ||
+  import.meta?.env?.VITE_EVM_TRADE_STREAM_URL ||
+  "wss://api-paper-overnight-desk.arc-solis.com/trades/evm";
+const SOLANA_TRADE_STREAM_URL = window.overnightDeskConfig?.solanaTradeStreamUrl ||
+  import.meta?.env?.VITE_SOLANA_TRADE_STREAM_URL ||
+  "wss://api-paper-overnight-desk.arc-solis.com/trades";
 const RECONNECT_DELAY = 5000;
 
 function useTradeStream(chain, poolId, maxSwaps = 100) {

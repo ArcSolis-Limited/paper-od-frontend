@@ -566,18 +566,19 @@ function NotificationCenter({ prefs, setPrefs, history }) {
     )
   );
 }
-const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB"], ["eth", "Ethereum"],
-  ["robinhood", "Robinhood"], ["elysium", "Elysium"]];
+const NETWORKS = [["solana", "Solana"], ["base", "Base"], ["bsc", "BNB"], ["elysium", "Elysium"], ["eth", "Ethereum"],
+  ["robinhood", "Robinhood"], ["xlayer", "X Layer"]];
 const CHAIN_IMAGES = {
   solana: "https://coin-images.coingecko.com/asset_platforms/images/5/large/solana.png?1706606708",
   base: "https://coin-images.coingecko.com/asset_platforms/images/131/large/base.png?1759905869",
   bsc: "https://coin-images.coingecko.com/asset_platforms/images/1/large/bnb_smart_chain.png?1706606721",
+  elysium: "https://coin-images.coingecko.com/asset_platforms/images/303/large/elysium.jpeg?1724915402",
   eth: "https://coin-images.coingecko.com/asset_platforms/images/279/large/ethereum.png?1706606803",
   robinhood: "https://coin-images.coingecko.com/asset_platforms/images/102132299/large/robinhood.png?1782921203",
-  elysium: "https://coin-images.coingecko.com/asset_platforms/images/303/large/elysium.jpeg?1724915402",
+  xlayer: "https://s2.coinmarketcap.com/static/img/coins/128x128/3897.png",
 };
-const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", eth: "https://etherscan.io",
-  bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com" };
+const EXPLORERS = { solana: "https://solscan.io", base: "https://basescan.org", elysium: "https://elysium.kinetiq.xyz", eth: "https://etherscan.io",
+  bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com", xlayer: "https://www.okx.com/web3/explorer/xlayer" };
 const poolURL = (network, pool) => "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(pool);
 
 function ChainPools({ network, book, now, choose, onExit, exiting }) {

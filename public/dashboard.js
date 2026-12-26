@@ -1047,12 +1047,11 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
   const [filter, setFilter] = useState("all");
   const { swaps, connected } = useTradeStream(chain, poolId);
 
-  // For Solana, merge websocket swaps with polled trades from GeckoTerminal
-  // For EVM, merge with bookEvents
+  // Convert WebSocket swaps to trade format
   const streamTrades = swaps.map(swapToTrade);
   
-  // Convert GeckoTerminal trades to common format for Solana
-  const geckoTrades = solana ? (trades || []).map(trade => ({
+  // Convert GeckoTerminal trades to common format (works for both Solana and EVM)
+  const geckoTrades = (trades || []).map(trade => ({
     id: trade.id || trade.tx,
     at: new Date(trade.time * 1000).toISOString(),
     side: trade.side,
@@ -1061,9 +1060,12 @@ function TradeStreamTable({ chain, poolId, network, bookEvents, solana, coin, de
     usd: trade.usd,
     maker: trade.wallet,
     pool: null,
-  })) : (bookEvents || []);
+  }));
   
-  const allTrades = [...streamTrades, ...geckoTrades];
+  // Merge: WebSocket trades first (real-time), then GeckoTerminal trades (polled fallback)
+  // Also include bookEvents for EVM chains (paper decisions)
+  const bookTrades = !solana ? (bookEvents || []) : [];
+  const allTrades = [...streamTrades, ...geckoTrades, ...bookTrades];
   const seen = new Set();
   const deduped = allTrades.filter(trade => {
     if (seen.has(trade.id)) return false;

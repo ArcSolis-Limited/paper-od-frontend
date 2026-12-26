@@ -1205,7 +1205,7 @@ function DeskFeed({ solana, info, book, coin, detail, chart, network, failure, o
   const bookEvents = book?.events || [];
   const poolId = coin?.pool || book?.position?.pool;
   const panels = {
-    "Trades": h(TradeStreamTable, { chain: network, poolId, network, bookEvents, solana, coin, detail, trades: solana ? trades : undefined }),
+    "Trades": h(TradeStreamTable, { chain: network, poolId, network, bookEvents, solana, coin, detail, trades }),
     "Fills": solana
       ? h(PaperActions, { events: chartEvents })
       : h(ChainFills, { network, events: bookEvents }),

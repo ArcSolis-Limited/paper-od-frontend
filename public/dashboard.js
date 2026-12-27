@@ -567,7 +567,7 @@ function NotificationCenter({ prefs, setPrefs, history }) {
   );
 }
 const NETWORKS = [["solana", "Solana"], ["arc", "Arc"], ["base", "Base"], ["bsc", "BNB"], ["elysium", "Elysium"], ["eth", "Ethereum"],
-  ["robinhood", "Robinhood"], ["xlayer", "X Layer"]];
+  ["robinhood", "Robinhood"], ["x-layer", "X Layer"]];
 const CHAIN_IMAGES = {
   solana: "https://coin-images.coingecko.com/asset_platforms/images/5/large/solana.png?1706606708",
   arc: "https://coin-images.coingecko.com/asset_platforms/images/267/large/arc.png?1759905869",
@@ -576,10 +576,10 @@ const CHAIN_IMAGES = {
   elysium: "https://coin-images.coingecko.com/asset_platforms/images/303/large/elysium.jpeg?1724915402",
   eth: "https://coin-images.coingecko.com/asset_platforms/images/279/large/ethereum.png?1706606803",
   robinhood: "https://coin-images.coingecko.com/asset_platforms/images/102132299/large/robinhood.png?1782921203",
-  xlayer: "https://s2.coinmarketcap.com/static/img/coins/128x128/3897.png",
+  "x-layer": "https://s2.coinmarketcap.com/static/img/coins/128x128/3897.png",
 };
 const EXPLORERS = { solana: "https://solscan.io", arc: "https://explorer.arc.io", base: "https://basescan.org", elysium: "https://elysium.kinetiq.xyz", eth: "https://etherscan.io",
-  bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com", xlayer: "https://www.okx.com/web3/explorer/xlayer" };
+  bsc: "https://bscscan.com", robinhood: "https://robinhoodchain.blockscout.com", "x-layer": "https://www.okx.com/web3/explorer/xlayer" };
 const poolURL = (network, pool) => "https://www.geckoterminal.com/" + network + "/pools/" + encodeURIComponent(pool);
 
 function ChainPools({ network, book, now, choose, onExit, exiting }) {

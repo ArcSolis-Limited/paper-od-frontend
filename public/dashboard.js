@@ -570,7 +570,7 @@ const NETWORKS = [["solana", "Solana"], ["arc", "Arc"], ["base", "Base"], ["bsc"
   ["robinhood", "Robinhood"], ["x-layer", "X Layer"]];
 const CHAIN_IMAGES = {
   solana: "https://coin-images.coingecko.com/asset_platforms/images/5/large/solana.png?1706606708",
-  arc: "https://coin-images.coingecko.com/asset_platforms/images/267/large/arc.png?1759905869",
+  arc: "https://coin-images.coingecko.com/asset_platforms/images/102132310/large/arc.jpg?1787556380",
   base: "https://coin-images.coingecko.com/asset_platforms/images/131/large/base.png?1759905869",
   bsc: "https://coin-images.coingecko.com/asset_platforms/images/1/large/bnb_smart_chain.png?1706606721",
   elysium: "https://coin-images.coingecko.com/asset_platforms/images/303/large/elysium.jpeg?1724915402",

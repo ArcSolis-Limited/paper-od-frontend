@@ -1563,12 +1563,8 @@ function App({ onSignOut }) {
     const provider = window.ethereum;
     if (!provider?.on || !noticePrefs.wallet) return;
     let active = true;
-    provider.request?.({ method: "eth_accounts" }).then(accounts => {
-      if (active) walletStateRef.current.accounts = accounts || [];
-    }).catch(() => {});
-    provider.request?.({ method: "eth_chainId" }).then(chain => {
-      if (active) walletStateRef.current.chain = chain;
-    }).catch(() => {});
+    // Don't request accounts on page load - only listen for changes
+    // This prevents wallet popups from appearing on every page load
     const accountsChanged = accounts => {
       const previous = walletStateRef.current.accounts;
       walletStateRef.current.accounts = accounts || [];
